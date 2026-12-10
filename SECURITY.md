@@ -38,8 +38,8 @@ public disclosure.
   provider.
 - Denial of service from a deployment that ignores the documented request and
   throttling limits.
-- Missing features that are listed as out of scope for v1.0 in the
-  [manual](README.md#scope-for-v10).
+- Missing features that are listed as out of scope for this release in the
+  [manual](README.md#scope-for-this-release).
 
 ## Security model
 

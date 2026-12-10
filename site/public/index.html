@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ironauth — Devise's shape for Go's net/http</title>
-  <meta name="description" content="A complete Devise-shaped auth layer for Go: registration, Argon2id, server-side sessions, CSRF, recovery, confirmation, lockout, remember-me, magic links and optional Google. No framework, no ORM.">
+  <meta name="description" content="A Devise-shaped auth layer for Go: registration, Argon2id, server-side sessions, CSRF, recovery, confirmation, lockout, remember-me, magic links and optional Google. No framework, no ORM.">
   <meta name="theme-color" content="#0b0f0e">
   <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/">
   <meta property="og:type" content="website">
@@ -49,7 +49,7 @@
           recovery, confirmation, lockout, throttling, remember-me, tracking and
           magic links. Optional Google one-click is off by default.
         </p>
-        <p class="install"><span>Install</span><code>go get github.com/Bindles/ironauth/auth@v0.1.0</code></p>
+        <p class="install"><span>Install</span><code>go get github.com/Bindles/ironauth/auth@v0.1.1</code></p>
         <div class="actions">
           <a class="btn" href="/docs/readme">Read the manual</a>
           <a class="btn btn-ghost" href="https://github.com/Bindles/ironauth">View source</a>
@@ -60,7 +60,7 @@
       <div class="hero-code" aria-label="Minimal Go program">
         <div class="code-head">
           <span class="file">main.go</span>
-          <span class="pill">complete</span>
+          <span class="pill">quick start</span>
         </div>
 <pre><code><span class="k">package</span> main
 
@@ -75,7 +75,7 @@
     cfg := auth.<span class="f">DefaultConfig</span>()
     cfg.AppName = <span class="s">"notes"</span>
     cfg.BaseURL = <span class="s">"https://notes.example"</span>
-    cfg.Mailer = auth.<span class="f">NewMemoryMailer</span>()
+    cfg.Mailer = auth.<span class="f">NewMemoryMailer</span>() <span class="c">// local only</span>
 
     a, err := auth.<span class="f">New</span>(cfg)
     <span class="k">if</span> err != <span class="k">nil</span> {
@@ -90,7 +90,7 @@
         <div class="code-foot">
           <span class="ok">✓ net/http</span>
           <span class="ok">✓ Any router</span>
-          <span class="ok">✓ Your database</span>
+          <span class="ok">✓ Store seam</span>
         </div>
       </div>
     </section>
@@ -99,13 +99,13 @@
       <div><strong>30</strong><span>tests, plus race</span></div>
       <div><strong>1</strong><span>Go dependency</span></div>
       <div><strong>0</strong><span>framework lock-in</span></div>
-      <div><strong>v0.1.0</strong><span>MIT licensed</span></div>
+      <div><strong>v0.1.1</strong><span>MIT licensed</span></div>
     </section>
 
     <section class="section split" id="why">
       <div>
         <p class="kicker">01 — Why it exists</p>
-        <h2>A complete auth surface, without a framework holding the keys.</h2>
+        <h2>A batteries-included auth surface, without a framework holding the keys.</h2>
       </div>
       <div class="prose">
         <p>
@@ -281,7 +281,7 @@
     cfg := auth.<span class="f">DefaultConfig</span>()
     cfg.AppName = <span class="s">"notes"</span>
     cfg.BaseURL = <span class="s">"http://localhost:3000"</span>
-    cfg.Mailer = auth.<span class="f">NewMemoryMailer</span>()
+    cfg.Mailer = auth.<span class="f">NewMemoryMailer</span>() <span class="c">// local only</span>
 
     a, err := auth.<span class="f">New</span>(cfg)
     <span class="k">if</span> err != <span class="k">nil</span> {
@@ -297,7 +297,7 @@
         </div>
 
         <ol>
-          <li><strong>Create a module and add the package.</strong><br><code>go mod init notes</code><br><code>go get github.com/Bindles/ironauth/auth@v0.1.0</code></li>
+          <li><strong>Create a module and add the package.</strong><br><code>go mod init notes</code><br><code>go get github.com/Bindles/ironauth/auth@v0.1.1</code></li>
           <li><strong>Mount the handler.</strong> Register both <code>/auth</code> and <code>/auth/</code>; the handler owns every route under its prefix.</li>
           <li><strong>Share the session.</strong> Load it, call <code>CurrentUser</code>, commit it before you write the response. One cookie carries auth state and your own values.</li>
           <li><strong>Choose production seams.</strong> A durable <code>Store</code>, a real <code>Mailer</code>, a public <code>BaseURL</code> and <code>SecureCookies: true</code>. The guides have a PostgreSQL schema and the concurrency contract.</li>
@@ -355,12 +355,12 @@
     <section class="section scope" id="scope">
       <p class="kicker">06 — Scope</p>
       <div class="section-head">
-        <h2>v1.0 is a boundary, not a TODO.</h2>
-        <p>A complete core with named seams is more useful than a half-built everything. Here is the line.</p>
+        <h2>This release is a boundary, not a TODO.</h2>
+        <p>A coherent core with named seams is more useful than a half-built everything. Here is the line.</p>
       </div>
       <div class="scope-grid">
         <div class="scope-col in">
-          <h3>In v1.0</h3>
+          <h3>In this release</h3>
           <p>The Devise surface one application needs, end to end.</p>
           <ul>
             <li>Registration</li>
@@ -424,7 +424,7 @@
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.0 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.1 · 2026</p>
   </footer>
 </body>
 </html>

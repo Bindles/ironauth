@@ -62,9 +62,13 @@ const fetchOnce = async (url, options = {}) => {
 
 const fetchWithTimeout = async (url, options = {}) => {
   let response = await fetchOnce(url, options);
-  if (!response.error && response.status === 429) {
+  for (
+    let attempt = 0;
+    !response.error && response.status === 429 && attempt < 2;
+    attempt += 1
+  ) {
     await response.body?.cancel().catch(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) => setTimeout(resolve, 2500 * (attempt + 1)));
     response = await fetchOnce(url, options);
   }
   return response;
@@ -172,6 +176,7 @@ while (queue.length > 0) {
           externalLinks.set(key, {
             ok: response.status >= 200 && response.status < 400,
             status: response.status,
+            rateLimited: response.status === 429,
           });
         }
       }
@@ -238,7 +243,15 @@ const internalFailures = failures.filter((failure) =>
   ),
 );
 const externalFailures = failures.filter((failure) => failure.kind === "external");
-const externalOk = [...externalLinks.values()].filter((result) => result.ok).length;
+const externalRateLimited = [...externalLinks.values()].filter(
+  (result) => result.rateLimited,
+).length;
+const externalOk = [...externalLinks.values()].filter(
+  (result) => result.ok && !result.rateLimited,
+).length;
+const externalFailed = [...externalLinks.values()].filter(
+  (result) => !result.ok && !result.rateLimited,
+).length;
 const internalOk = [...internalLinks.values()].filter((result) => result.ok).length;
 
 console.log(`Base: ${base.href}`);
@@ -249,15 +262,17 @@ console.log(
   } failed)`,
 );
 console.log(
-  `External links checked: ${externalLinks.size} (${externalOk} ok, ${
-    externalLinks.size - externalOk
-  } failed)`,
+  `External links checked: ${externalLinks.size} (${externalOk} ok, ${externalFailed} failed${
+    externalRateLimited ? `, ${externalRateLimited} rate-limited` : ""
+  })`,
 );
 
 if (externalLinks.size > 0) {
   console.log("\nExternal links:");
   for (const [url, result] of externalLinks) {
-    console.log(`  ${result.ok ? "ok " : "FAIL"} ${result.status ?? result.detail} ${url}`);
+    console.log(
+      `  ${result.rateLimited ? "rate" : result.ok ? "ok " : "FAIL"} ${result.status ?? result.detail} ${url}`,
+    );
   }
 }
 

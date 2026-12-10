@@ -8,7 +8,7 @@ links. Optional Google one-click auth is off by default. The package depends on
 `net/http`, the standard library and `golang.org/x/crypto/argon2`; it does not
 import a web framework, an ORM or a template engine.
 
-- **Version:** v0.1.0
+- **Version:** v0.1.1
 - **Go:** 1.23 or newer
 - **Tests:** 30, all passing (`go test ./...`); `go test -race ./...` passes
 - **License:** MIT
@@ -18,12 +18,12 @@ import a web framework, an ORM or a template engine.
 In another Go project:
 
 ```bash
-go get github.com/Bindles/ironauth/auth@v0.1.0
+go get github.com/Bindles/ironauth/auth@v0.1.1
 ```
 
 The repository is public. The module path is
 `github.com/Bindles/ironauth`; the package is
-`github.com/Bindles/ironauth/auth`. The tag is `v0.1.0`.
+`github.com/Bindles/ironauth/auth`. The tag is `v0.1.1`.
 
 To work from a checkout:
 
@@ -408,9 +408,9 @@ layer.
 - [`BLOG.md`](BLOG.md) — a blog post on why the port exists and what it costs.
 - [`RUST.md`](RUST.md) — the Rust implementation this port came from.
 
-## Scope for v1.0
+## Scope for this release
 
-v1.0 is the core Devise surface for one application: registration, password
+This release is the core Devise surface for one application: registration, password
 sign-in, shared server-side sessions, CSRF, password recovery, confirmation,
 lockout, throttling, remember-me, tracking, magic links and optional Google.
 

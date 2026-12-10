@@ -4,6 +4,15 @@ All notable changes to `ironauth` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.1.1 — 2026-12-10
+
+Documentation and site patch. No Go API changes.
+
+- The install examples and version labels now use v0.1.1.
+- The landing page's quickstart code block keeps its line breaks.
+- The release scope is described as "this release" instead of a separate v1.0.
+- The repository homepage points at the live site.
+
 ## v0.1.0 — 2026-12-10
 
 First standalone release.
