@@ -19,7 +19,7 @@ for tests; the [guides](GUIDES.md) show the production seams.
 mkdir notes
 cd notes
 go mod init notes
-go get github.com/Bindles/ironauth/auth@v0.2.0
+go get github.com/Bindles/ironauth/auth@v0.2.1
 ```
 
 The last command adds the module to `go.mod` and `go.sum`. The package is

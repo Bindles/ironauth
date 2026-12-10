@@ -4,6 +4,16 @@ All notable changes to `ironauth` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.2.1 — 2026-12-10
+
+Security patch for two-factor remember cookies.
+
+- A remember cookie no longer resumes a session when TOTP is on. Confirming
+  TOTP revokes the account's existing remember tokens, so a browser remembered
+  before enrollment must sign in and pass the challenge.
+- Authenticator and recovery-code inputs accept letters on mobile.
+- 39 tests.
+
 ## v0.2.0 — 2026-12-10
 
 Account, second-factor and mail features. The module path is unchanged.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"strings"
@@ -293,6 +294,58 @@ func TestGoogleOnlyAccountCanSetAPassword(t *testing.T) {
 		t.Fatalf("password sign-in after Google: %s %s", resp.Status, body(t, resp))
 	}
 	resp.Body.Close()
+}
+
+func TestRememberCookieCannotSkipTOTP(t *testing.T) {
+	e := newEnv(t, nil)
+	defer e.close()
+	e.register(t, "ada@example.com")
+	resp := e.login(t, "ada@example.com", password, true)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remember login: %s %s", resp.Status, body(t, resp))
+	}
+	resp.Body.Close()
+	base, _ := url.Parse(e.server.URL)
+	var remember string
+	for _, cookie := range e.jar.Cookies(base) {
+		if strings.HasSuffix(cookie.Name, "_remember") {
+			remember = cookie.Value
+		}
+	}
+	if remember == "" {
+		t.Fatal("remember cookie missing")
+	}
+
+	enableTOTP(t, e)
+	assertRememberRejected(t, e, base, remember)
+
+	// Even a token issued after enrollment must not resume straight in: the
+	// browser has to pass the second factor.
+	u, err := e.auth.store.UserByEmail(context.Background(), "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := e.auth.issueToken(context.Background(), u.ID, PurposeRemember, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRememberRejected(t, e, base, fresh)
+}
+
+func assertRememberRejected(t *testing.T, e *testEnv, base *url.URL, remember string) {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	jar.SetCookies(base, []*http.Cookie{{Name: e.auth.rememberCookieName(), Value: remember, Path: "/"}})
+	req, _ := http.NewRequest(http.MethodGet, e.server.URL+"/auth/session", nil)
+	req.Header.Set("Accept", "application/json")
+	resp, err := (&http.Client{Jar: jar}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK || strings.Contains(page, "ada@example.com") || !strings.Contains(page, "\"user\":null") {
+		t.Fatalf("remember cookie skipped TOTP: %s %s", resp.Status, page)
+	}
 }
 
 func TestTOTPAlgorithmVectorAndURL(t *testing.T) {

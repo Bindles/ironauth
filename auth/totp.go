@@ -290,6 +290,8 @@ func (a *Auth) ConfirmTOTP(ctx context.Context, userID int64, code string) ([]st
 	}); err != nil {
 		return nil, internalError(err)
 	}
+	// A browser remembered before enrollment must not skip the new factor.
+	_ = a.store.DeleteTokens(ctx, u.ID, PurposeRemember)
 	return codes, nil
 }
 

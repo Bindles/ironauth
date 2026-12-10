@@ -7,7 +7,7 @@ The Rust implementation is not in this repository. It lives in
 - **Source:** [`crates/iron/src/auth/`](https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/)
 - **Manual:** [`AUTH.md`](https://github.com/Bindles/iron/blob/main/AUTH.md)
 - **Google setup:** [`AUTH_GOOGLE_SETUP.md`](https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md)
-- **Tests:** 44 auth tests with the `oauth` feature
+- **Tests:** 45 auth tests with the `oauth` feature
 - **Size:** 13 modules, about 6,426 lines
 
 ## Why it is not a separate repository

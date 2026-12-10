@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.2.0</small>
+            <small>v0.2.1</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -188,8 +188,8 @@ behaviour</strong> and let each language hold it in its own shape.</p>
 </tr>
 <tr>
 <td><code>tests.rs</code></td>
-<td>44 Rust auth tests</td>
-<td><code>auth_test.go</code> (38 Go tests)</td>
+<td>45 Rust auth tests</td>
+<td><code>auth_test.go</code> (39 Go tests)</td>
 </tr>
 </tbody></table></div>
 <p>The Go port is a standalone module, <code>github.com/Bindles/ironauth</code>, so an
@@ -313,8 +313,8 @@ upgrades the store&#39;s <code>Secure</code> flag.</li>
 <code>fmt.Sscanf</code>, so <code>12junk</code> is not a user id.</li>
 </ul>
 <h2 id="the-test-port">The test port</h2>
-<p>The Rust auth suite has 44 tests across the service, HTTP layer, account
-editing, TOTP, OAuth and the migrations. The Go suite has 38, organised around
+<p>The Rust auth suite has 45 tests across the service, HTTP layer, account
+editing, TOTP, OAuth and the migrations. The Go suite has 39, organised around
 the same risks:</p>
 <ul>
 <li>HTTP flows with <code>httptest</code> and a real cookie jar: register, sign in, session,
@@ -374,7 +374,7 @@ field and the <code>no-store</code> headers.</li>
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.0 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.1 · 2026</p>
   </footer>
 </body>
 </html>

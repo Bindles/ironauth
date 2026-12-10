@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog" aria-current="page" class="is-active">
             <span>Changelog</span>
-            <small>v0.2.0</small>
+            <small>v0.2.1</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -89,6 +89,7 @@
           <details class="doc-toc">
             <summary>On this page</summary>
             <ol>
+              <li><a href="#v021--2026-12-10">v0.2.1 — 2026-12-10</a></li>
               <li><a href="#v020--2026-12-10">v0.2.0 — 2026-12-10</a></li>
               <li><a href="#v011--2026-12-10">v0.1.1 — 2026-12-10</a></li>
               <li><a href="#v010--2026-12-10">v0.1.0 — 2026-12-10</a></li>
@@ -102,6 +103,15 @@
 <p>All notable changes to <code>ironauth</code> are recorded here. The format follows
 <a href="https://keepachangelog.com/en/1.1.0/" target="_blank" rel="noreferrer">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/spec/v2.0.0.html" target="_blank" rel="noreferrer">Semantic Versioning</a>.</p>
+<h2 id="v021--2026-12-10">v0.2.1 — 2026-12-10</h2>
+<p>Security patch for two-factor remember cookies.</p>
+<ul>
+<li>A remember cookie no longer resumes a session when TOTP is on. Confirming
+TOTP revokes the account&#39;s existing remember tokens, so a browser remembered
+before enrollment must sign in and pass the challenge.</li>
+<li>Authenticator and recovery-code inputs accept letters on mobile.</li>
+<li>39 tests.</li>
+</ul>
 <h2 id="v020--2026-12-10">v0.2.0 — 2026-12-10</h2>
 <p>Account, second-factor and mail features. The module path is unchanged.</p>
 <ul>
@@ -169,7 +179,7 @@ repository at <code>go/auth</code>. This release moves it to its own module and 
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.0 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.1 · 2026</p>
   </footer>
 </body>
 </html>

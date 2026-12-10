@@ -210,9 +210,9 @@ func (a *Auth) totpChallengeHTML(in *incoming, errMsg string) string {
 	if errMsg != "" {
 		errorBlock = `<p class="error" role="alert">` + html.EscapeString(errMsg) + `</p>`
 	}
-	return a.page("Two-factor authentication", `<h1>Two-factor authentication</h1><p class=muted>Enter the six-digit code from your authenticator app, or one of your recovery codes.</p>`+errorBlock+
+	return a.page("Two-factor authentication", `<h1>Two-factor authentication</h1><p class=muted>Enter the code from your authenticator app, or one of your recovery codes.</p>`+errorBlock+
 		`<form method=post action="`+a.cfg.PathPrefix+`/totp">`+csrfField(in.sess.CSRF())+
-		`<label>Code<input type=text name=code inputmode=numeric autocomplete=one-time-code required autofocus></label>`+
+		`<label>Code<input type=text name=code inputmode=text autocomplete=one-time-code required autofocus></label>`+
 		`<button type=submit>Verify</button></form><p class=links><a href="`+a.cfg.PathPrefix+`/login">Back to sign in</a></p>`)
 }
 
@@ -226,7 +226,7 @@ func (a *Auth) totpSetupHTML(in *incoming, secret, uri, errMsg string) string {
 		`<p class=secret><code>`+html.EscapeString(secret)+`</code></p>`+
 		`<p class=links><a href="`+html.EscapeString(uri)+`">Open in an authenticator app</a></p>`+errorBlock+
 		`<form method=post action="`+a.cfg.PathPrefix+`/account/totp/confirm">`+csrfField(in.sess.CSRF())+
-		`<label>Authenticator code<input type=text name=code inputmode=numeric autocomplete=one-time-code required autofocus></label>`+
+		`<label>Authenticator code<input type=text name=code inputmode=text autocomplete=one-time-code required autofocus></label>`+
 		`<button type=submit>Turn on two-factor authentication</button></form>`+
 		`<p class=links><a href="`+a.cfg.PathPrefix+`/account">Cancel</a></p>`)
 }

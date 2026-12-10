@@ -10,9 +10,9 @@ by default. The package depends on `net/http`, the standard library and
 `golang.org/x/crypto/argon2`; it does not import a web framework, an ORM or a
 template engine.
 
-- **Version:** v0.2.0
+- **Version:** v0.2.1
 - **Go:** 1.23 or newer
-- **Tests:** 38, all passing (`go test ./...`); `go test -race ./...` passes
+- **Tests:** 39, all passing (`go test ./...`); `go test -race ./...` passes
 - **License:** MIT
 
 ## Install it
@@ -20,12 +20,12 @@ template engine.
 In another Go project:
 
 ```bash
-go get github.com/Bindles/ironauth/auth@v0.2.0
+go get github.com/Bindles/ironauth/auth@v0.2.1
 ```
 
 The repository is public. The module path is
 `github.com/Bindles/ironauth`; the package is
-`github.com/Bindles/ironauth/auth`. The tag is `v0.2.0`.
+`github.com/Bindles/ironauth/auth`. The tag is `v0.2.1`.
 
 To work from a checkout:
 
@@ -465,7 +465,7 @@ go test -race ./...
 go vet ./...
 ```
 
-The 38 tests cover registration, duplicate emails, sign-in tracking, credential
+The 39 tests cover registration, duplicate emails, sign-in tracking, credential
 enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
 session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, the memory store, the HTTP surface, session regeneration, the Google

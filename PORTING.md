@@ -29,7 +29,7 @@ The source of truth is the Rust auth module in
 | `oauth.rs` | Google authorization code + PKCE | `oauth.go` |
 | `mailer.rs` | delivery seam and memory mailer | `types.go`, `mail.go` (SMTP and queue) |
 | `migration.rs` | the `auth_tokens` table | not ported; see [GUIDES.md](GUIDES.md) |
-| `tests.rs` | 44 Rust auth tests | `auth_test.go` (38 Go tests) |
+| `tests.rs` | 45 Rust auth tests | `auth_test.go` (39 Go tests) |
 
 The Go port is a standalone module, `github.com/Bindles/ironauth`, so an
 application can fetch the package without a Rust toolchain or the rest of the
@@ -119,8 +119,8 @@ covered by tests:
 
 ## The test port
 
-The Rust auth suite has 44 tests across the service, HTTP layer, account
-editing, TOTP, OAuth and the migrations. The Go suite has 38, organised around
+The Rust auth suite has 45 tests across the service, HTTP layer, account
+editing, TOTP, OAuth and the migrations. The Go suite has 39, organised around
 the same risks:
 
 - HTTP flows with `httptest` and a real cookie jar: register, sign in, session,

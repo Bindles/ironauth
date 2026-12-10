@@ -115,7 +115,7 @@ application adds them.
 ## Try it
 
 ```bash
-go get github.com/Bindles/ironauth/auth@v0.2.0
+go get github.com/Bindles/ironauth/auth@v0.2.1
 ```
 
 The [tutorial](TUTORIAL.md) builds a working `net/http` app in 15 minutes. The
