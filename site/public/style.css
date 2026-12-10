@@ -360,6 +360,15 @@ h1 em { font-style: italic; font-size: 0.74em; color: var(--accent); }
 .quickstart .code-card { align-self: start; border: 1px solid var(--line); background: var(--panel); border-radius: 5px; overflow: hidden; }
 .quickstart pre { margin: 0; padding: 20px; overflow-x: auto; font-size: 12.5px; line-height: 1.7; }
 .quickstart code { color: #cfd8d3; }
+.section pre code, .quickstart pre code {
+  white-space: pre;
+  overflow-wrap: normal;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
 .quickstart ol { margin: 0; padding-left: 22px; color: var(--muted); }
 .quickstart li { margin-bottom: 14px; }
 .quickstart li strong { color: var(--text); }
