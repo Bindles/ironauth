@@ -50,6 +50,10 @@ type Config struct {
 	ThrottleAttempts   int
 	ThrottleWindow     time.Duration
 
+	// TOTP controls the optional authenticator-app second factor. Enrollment
+	// is always available; a user enables it from the account page.
+	TOTP TOTPConfig
+
 	// Google enables one-click Google OAuth only when non-nil. The default is
 	// nil: no OAuth routes, no provider dependency, no extra setup.
 	Google   *GoogleConfig
@@ -80,7 +84,25 @@ func DefaultConfig() Config {
 		ThrottleAttempts:          10,
 		ThrottleWindow:            5 * time.Minute,
 		AllowUnconfirmedAccessFor: 0,
+		TOTP: TOTPConfig{
+			Period:        30 * time.Second,
+			Skew:          1,
+			Digits:        6,
+			RecoveryCodes: 10,
+			ChallengeTTL:  5 * time.Minute,
+		},
 	}
+}
+
+// TOTPConfig controls authenticator-app two-factor authentication. The
+// issuer defaults to AppName; the other zero values are filled by New.
+type TOTPConfig struct {
+	Issuer        string
+	Period        time.Duration
+	Skew          int
+	Digits        int
+	RecoveryCodes int
+	ChallengeTTL  time.Duration
 }
 
 // GoogleConfig is an OAuth 2.0 client for Google. Create a free OAuth client
@@ -114,31 +136,42 @@ type User struct {
 	SessionVersion  int
 	OAuthProvider   string
 	OAuthSubject    string `json:"-"`
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	TOTPSecret      string `json:"-"`
+	TOTPEnabledAt   time.Time
+	// TOTPRecoveryHashes is a newline-separated list of SHA-256 digests.
+	// The plaintext codes are shown once, when they are generated.
+	TOTPRecoveryHashes string `json:"-"`
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // PublicUser is the JSON-safe account view. It deliberately has no password
 // hash, OAuth subject or session version.
 type PublicUser struct {
-	ID              int64     `json:"id"`
-	Email           string    `json:"email"`
-	Confirmed       bool      `json:"confirmed"`
-	GoogleConnected bool      `json:"google_connected"`
-	Locked          bool      `json:"locked"`
-	CreatedAt       time.Time `json:"created_at"`
-	SignInCount     int       `json:"sign_in_count"`
-	CurrentSignInAt time.Time `json:"current_sign_in_at"`
-	CurrentSignInIP string    `json:"current_sign_in_ip"`
-	LastSignInAt    time.Time `json:"last_sign_in_at"`
-	LastSignInIP    string    `json:"last_sign_in_ip"`
+	ID                int64     `json:"id"`
+	Email             string    `json:"email"`
+	Confirmed         bool      `json:"confirmed"`
+	GoogleConnected   bool      `json:"google_connected"`
+	PasswordSet       bool      `json:"password_set"`
+	TOTPEnabled       bool      `json:"totp_enabled"`
+	TOTPRecoveryCodes int       `json:"totp_recovery_codes"`
+	Locked            bool      `json:"locked"`
+	CreatedAt         time.Time `json:"created_at"`
+	SignInCount       int       `json:"sign_in_count"`
+	CurrentSignInAt   time.Time `json:"current_sign_in_at"`
+	CurrentSignInIP   string    `json:"current_sign_in_ip"`
+	LastSignInAt      time.Time `json:"last_sign_in_at"`
+	LastSignInIP      string    `json:"last_sign_in_ip"`
 }
 
 func (u *User) public() PublicUser {
 	return PublicUser{
 		ID: u.ID, Email: u.Email, Confirmed: !u.ConfirmedAt.IsZero(),
-		GoogleConnected: u.OAuthProvider == "google" && u.OAuthSubject != "",
-		Locked:          !u.LockedAt.IsZero(), CreatedAt: u.CreatedAt,
+		GoogleConnected:   u.OAuthProvider == "google" && u.OAuthSubject != "",
+		PasswordSet:       u.PasswordHash != "",
+		TOTPEnabled:       !u.TOTPEnabledAt.IsZero(),
+		TOTPRecoveryCodes: len(recoveryHashes(u.TOTPRecoveryHashes)),
+		Locked:            !u.LockedAt.IsZero(), CreatedAt: u.CreatedAt,
 		SignInCount: u.SignInCount, CurrentSignInAt: u.CurrentSignInAt,
 		CurrentSignInIP: u.CurrentSignInIP, LastSignInAt: u.LastSignInAt,
 		LastSignInIP: u.LastSignInIP,
@@ -171,7 +204,8 @@ type Store interface {
 	// UpdateUserFields applies only the named columns, so a concurrent
 	// password reset or sign-in counter is not overwritten. Field names are
 	// the snake_case user columns (email, password_hash, failed_attempts,
-	// locked_at, session_version, confirmed_at, sign-in tracking, oauth_*).
+	// locked_at, session_version, confirmed_at, sign-in tracking, oauth_*,
+	// totp_secret, totp_enabled_at, totp_recovery_hashes).
 	UpdateUserFields(context.Context, int64, map[string]any) error
 	UserByID(context.Context, int64) (*User, error)
 	UserByEmail(context.Context, string) (*User, error)
@@ -259,7 +293,7 @@ func (s *MemoryStore) UpdateUserFields(_ context.Context, id int64, fields map[s
 	u := cloneUser(old)
 	for key, value := range fields {
 		switch key {
-		case "email", "password_hash", "current_sign_in_ip", "last_sign_in_ip", "oauth_provider", "oauth_subject":
+		case "email", "password_hash", "current_sign_in_ip", "last_sign_in_ip", "oauth_provider", "oauth_subject", "totp_secret", "totp_recovery_hashes":
 			text, ok := value.(string)
 			if !ok {
 				return fmt.Errorf("auth: %s must be a string", key)
@@ -277,6 +311,10 @@ func (s *MemoryStore) UpdateUserFields(_ context.Context, id int64, fields map[s
 				u.OAuthProvider = text
 			case "oauth_subject":
 				u.OAuthSubject = text
+			case "totp_secret":
+				u.TOTPSecret = text
+			case "totp_recovery_hashes":
+				u.TOTPRecoveryHashes = text
 			}
 		case "failed_attempts", "sign_in_count", "session_version":
 			number, ok := value.(int)
@@ -291,7 +329,7 @@ func (s *MemoryStore) UpdateUserFields(_ context.Context, id int64, fields map[s
 			case "session_version":
 				u.SessionVersion = number
 			}
-		case "confirmed_at", "locked_at", "current_sign_in_at", "last_sign_in_at":
+		case "confirmed_at", "locked_at", "current_sign_in_at", "last_sign_in_at", "totp_enabled_at":
 			stamp, ok := value.(time.Time)
 			if !ok {
 				return fmt.Errorf("auth: %s must be a time.Time", key)
@@ -305,6 +343,8 @@ func (s *MemoryStore) UpdateUserFields(_ context.Context, id int64, fields map[s
 				u.CurrentSignInAt = stamp
 			case "last_sign_in_at":
 				u.LastSignInAt = stamp
+			case "totp_enabled_at":
+				u.TOTPEnabledAt = stamp
 			}
 		default:
 			return fmt.Errorf("auth: unknown user field %q", key)

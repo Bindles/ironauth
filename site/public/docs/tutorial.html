@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Add authentication to a Go app — ironauth</title>
-  <meta name="description" content="A hands-on tutorial: create a Go module, mount the ironauth handler, protect a page, reset a password and call the JSON API.">
+  <meta name="description" content="A hands-on tutorial: create a Go module, mount the ironauth handler, protect a page, reset a password, add TOTP and call the JSON API.">
   <meta name="theme-color" content="#0b0f0e">
   <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/tutorial">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="ironauth">
   <meta property="og:title" content="Add authentication to a Go app — ironauth">
-  <meta property="og:description" content="A hands-on tutorial: create a Go module, mount the ironauth handler, protect a page, reset a password and call the JSON API.">
+  <meta property="og:description" content="A hands-on tutorial: create a Go module, mount the ironauth handler, protect a page, reset a password, add TOTP and call the JSON API.">
   <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/tutorial">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.1.1</small>
+            <small>v0.2.0</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -94,9 +94,10 @@
               <li><a href="#2-write-the-program">2. Write the program</a></li>
               <li><a href="#3-run-it">3. Run it</a></li>
               <li><a href="#4-reset-a-password">4. Reset a password</a></li>
-              <li><a href="#5-call-the-json-api">5. Call the JSON API</a></li>
-              <li><a href="#6-test-the-handler">6. Test the handler</a></li>
-              <li><a href="#7-choose-production-settings">7. Choose production settings</a></li>
+              <li><a href="#5-edit-the-account-and-add-two-factor-authentication">5. Edit the account and add two-factor authentication</a></li>
+              <li><a href="#6-call-the-json-api">6. Call the JSON API</a></li>
+              <li><a href="#7-test-the-handler">7. Test the handler</a></li>
+              <li><a href="#8-choose-production-settings">8. Choose production settings</a></li>
               <li><a href="#where-next">Where next</a></li>
             </ol>
           </details>
@@ -120,7 +121,7 @@ for tests; the <a href="/docs/guides">guides</a> show the production seams.</p>
 <pre><code class="language-bash">mkdir notes
 cd notes
 go mod init notes
-go get github.com/Bindles/ironauth/auth@v0.1.1
+go get github.com/Bindles/ironauth/auth@v0.2.0
 </code></pre>
 <p>The last command adds the module to <code>go.mod</code> and <code>go.sum</code>. The package is
 <code>github.com/Bindles/ironauth/auth</code>.</p>
@@ -255,7 +256,22 @@ session values; the browser only carries the opaque id.</p>
 default). The old password stops working and every older session is signed out.</p>
 <p>If the address has no account, the page answers the same way and no mail is
 sent. That is deliberate: the response must not reveal which addresses exist.</p>
-<h2 id="5-call-the-json-api">5. Call the JSON API</h2>
+<h2 id="5-edit-the-account-and-add-two-factor-authentication">5. Edit the account and add two-factor authentication</h2>
+<ol>
+<li>Open <a href="http://localhost:3000/auth/account" target="_blank" rel="noreferrer">http://localhost:3000/auth/account</a> while signed in.</li>
+<li>Change the password. The handler signs you out, so sign in again with the
+new password.</li>
+<li>Under <strong>Two-factor authentication</strong>, choose <strong>Set up</strong>. The page shows a
+secret and an <code>otpauth://</code> link.</li>
+<li>Add the secret to an authenticator app, enter the six-digit code and submit.</li>
+<li>Save the recovery codes. They are shown once and each works once.</li>
+<li>Sign out and sign in again. After the password, the app sends you to
+<code>/auth/totp</code> and asks for a code before it starts the session.</li>
+</ol>
+<p>Magic links and Google sign-in stop at the same page while TOTP is on. A
+remembered browser can still resume without a new code; do not enable
+remember-me if that is too weak for your application.</p>
+<h2 id="6-call-the-json-api">6. Call the JSON API</h2>
 <p>The same routes answer JSON. A mutation needs a session cookie and its CSRF
 token:</p>
 <pre><code class="language-bash"># 1. Get a session cookie and a CSRF token.
@@ -280,7 +296,7 @@ curl -s -b /tmp/notes.cookies -H &#39;Accept: application/json&#39; \
 <p>To make an API route return JSON on an anonymous request, do not reuse the
 redirecting middleware. Check <code>CurrentUser</code> and answer <code>401</code> yourself; the
 session is already available from <code>Sessions().Load(r)</code>.</p>
-<h2 id="6-test-the-handler">6. Test the handler</h2>
+<h2 id="7-test-the-handler">7. Test the handler</h2>
 <p>Go&#39;s <code>httptest</code> package runs the real handler without a socket:</p>
 <pre><code class="language-go">func TestLoginPage(t *testing.T) {
 	cfg := auth.DefaultConfig()
@@ -305,13 +321,14 @@ session is already available from <code>Sessions().Load(r)</code>.</p>
 <p><code>MemoryMailer</code> records every message, so a test can read the reset link with
 <code>mailer.Last(auth.PurposeReset)</code> and post it back. Set <code>Config.Now</code> to a fixed
 clock to test expiry without sleeping.</p>
-<h2 id="7-choose-production-settings">7. Choose production settings</h2>
+<h2 id="8-choose-production-settings">8. Choose production settings</h2>
 <p>Before real users:</p>
 <ul>
 <li>Set <code>BaseURL</code> to the public <code>https://</code> origin.</li>
 <li>Set <code>SecureCookies: true</code>, or set <code>Sessions.Secure</code> yourself.</li>
 <li>Plug in a durable <code>Store</code>; <code>MemoryStore</code> loses every account on restart.</li>
-<li>Plug in a real <code>Mailer</code>; the no-op mailer drops reset and confirmation mail.</li>
+<li>Plug in a real <code>Mailer</code>; <code>SMTPMailer</code> and <code>QueueMailer</code> are included, and
+the no-op mailer drops reset and confirmation mail.</li>
 <li>Read the <a href="/docs/guides">production guides</a> and the <a href="/docs/readme#security-model">security model</a>.</li>
 </ul>
 <h2 id="where-next">Where next</h2>
@@ -342,7 +359,7 @@ decisions behind it.</li>
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.0 · 2026</p>
   </footer>
 </body>
 </html>

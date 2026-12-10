@@ -20,6 +20,10 @@ Before the first real user:
       the package's per-email throttle.
 - [ ] Logs do not contain passwords, tokens, session ids or mail bodies.
 - [ ] `go test -race ./...` passes in CI.
+- [ ] The mailer is monitored, and `QueueMailer.Close` runs during shutdown if
+      the queue is used.
+- [ ] The store persists `totp_secret`, `totp_enabled_at` and
+      `totp_recovery_hashes`; treat a dump as sensitive.
 
 ## A SQL store
 
@@ -34,7 +38,7 @@ that landed while the request was in flight.
 create table auth_users (
     id                  bigserial primary key,
     email               text not null unique,
-    password_hash       text not null,
+    password_hash       text not null default '',
     confirmed_at        timestamptz,
     failed_attempts     integer not null default 0,
     locked_at           timestamptz,
@@ -46,6 +50,9 @@ create table auth_users (
     session_version     integer not null default 0,
     oauth_provider      text,
     oauth_subject       text,
+    totp_secret         text not null default '',
+    totp_enabled_at     timestamptz,
+    totp_recovery_hashes text not null default '',
     created_at          timestamptz not null,
     updated_at          timestamptz not null
 );
@@ -117,6 +124,9 @@ var userFieldColumns = map[string]string{
 	"session_version":     "session_version",
 	"oauth_provider":      "oauth_provider",
 	"oauth_subject":       "oauth_subject",
+	"totp_secret":         "totp_secret",
+	"totp_enabled_at":     "totp_enabled_at",
+	"totp_recovery_hashes": "totp_recovery_hashes",
 }
 
 func (s *SQLStore) UpdateUserFields(ctx context.Context, id int64, fields map[string]any) error {
@@ -167,9 +177,10 @@ the normalized address.
 ### Do not expose the private columns
 
 `PublicUser` is the JSON-safe view and deliberately omits `PasswordHash`,
-`OAuthSubject` and `SessionVersion`. Do not serialize `User` to a client.
-`User.PasswordHash` and `User.OAuthSubject` have `json:"-"`, but an explicit
-view is clearer.
+`OAuthSubject`, `TOTPSecret`, `TOTPRecoveryHashes` and `SessionVersion`. Do not
+serialize `User` to a client. The private `User` fields have `json:"-"`, but an
+explicit view is clearer. Treat a database dump as sensitive: it contains TOTP
+seeds.
 
 ## Mail delivery
 
@@ -203,6 +214,32 @@ signal; the mailer should log or record its own failures.
 
 For local development, `auth.NewMemoryMailer()` records messages and
 `MemoryMailer.Last(auth.PurposeReset)` returns the most recent reset message.
+
+`SMTPMailer` is a real transport. It uses STARTTLS when the server offers it
+and implicit TLS when `ImplicitTLS` is true:
+
+```go
+mailer := &auth.SMTPMailer{Config: auth.SMTPConfig{
+	Host: "smtp.example.com", Port: 587,
+	Username: os.Getenv("SMTP_USER"), Password: os.Getenv("SMTP_PASSWORD"),
+	From: "Notes <notes@example.com>", Timeout: 15 * time.Second,
+}}
+cfg.Mailer = mailer
+```
+
+For a slow relay, put `NewQueueMailer(mailer, 256)` in front of it. `Deliver`
+then returns after the memory enqueue, and one worker retries each message.
+Call `Close` during shutdown:
+
+```go
+queue := auth.NewQueueMailer(mailer, 256)
+cfg.Mailer = queue
+defer queue.Close()
+```
+
+The queue is not durable. A process exit loses queued messages; use a real job
+queue when that matters. A full queue rejects the message with an error and the
+service discards it, so monitor `LastError()` and the queue depth in production.
 
 ## Reverse proxies and client IP
 
@@ -316,11 +353,14 @@ the boundary to a real provider and why tests use the memory mailer.
 | `timeoutable` | `Config.Timeout` and the session store |
 | `omniauthable` | optional Google one-click; `GoogleExchanger` is the seam |
 | magic links | `RequestMagicLink`, `MagicSignIn` |
+| account editing | `ChangeEmail`, `ChangePassword`, `DisconnectGoogle` |
+| `two_factor_authentication` | `BeginTOTP`, `ConfirmTOTP`, `SignInTOTP` |
 
-`registerable` means account creation; editing an existing account is not
-shipped. The shared `auth_tokens` table replaces Devise's per-purpose columns
+The shared `auth_tokens` table replaces Devise's per-purpose columns
 (`reset_password_token`, `confirmation_token`, `unlock_token`): one table hashes
-every token, records its purpose and expiry, and deletes it on use.
+every token, records its purpose and expiry, and deletes it on use. TOTP uses
+columns on the user row because it has one active secret. Recovery codes are
+hashed and stored as a newline-separated list.
 
 ## Security checklist
 
@@ -341,4 +381,8 @@ every token, records its purpose and expiry, and deletes it on use.
 - Treat reset, confirmation, unlock and magic links as passwords. They are
   single-use, expiring and hashed at rest, but they are still credentials in an
   inbox.
+- Require TOTP for privileged accounts, and store the TOTP secret as carefully
+  as the password hash. A database copy can generate valid codes.
+- Decide whether a remembered browser may skip the second factor. This release
+  allows it. If it should not, do not issue remember tokens for TOTP accounts.
 - Keep the package and `golang.org/x/crypto` current.

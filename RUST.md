@@ -7,8 +7,8 @@ The Rust implementation is not in this repository. It lives in
 - **Source:** [`crates/iron/src/auth/`](https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/)
 - **Manual:** [`AUTH.md`](https://github.com/Bindles/iron/blob/main/AUTH.md)
 - **Google setup:** [`AUTH_GOOGLE_SETUP.md`](https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md)
-- **Tests:** 36
-- **Size:** 12 modules, about 4,735 lines
+- **Tests:** 44 auth tests with the `oauth` feature
+- **Size:** 13 modules, about 6,426 lines
 
 ## Why it is not a separate repository
 
@@ -26,18 +26,20 @@ module.
 
 | Module | What it owns | Lines |
 |---|---|---|
-| `service.rs` | register, sign in, reset, confirm, lockout, magic links | 964 |
-| `http.rs` | routes, CSRF, cookies, JSON and HTML replies | 933 |
-| `oauth.rs` | Google authorization code and PKCE | 366 |
-| `page.rs` | self-contained HTML pages | 297 |
-| `config.rs` | policy and defaults | 201 |
-| `user.rs` | account row and public view | 194 |
+| `service.rs` | register, sign in, reset, confirm, lockout, magic links | 988 |
+| `http.rs` | routes, CSRF, cookies, JSON and HTML replies | 1,305 |
+| `totp.rs` | authenticator secrets, challenges and recovery codes | 617 |
+| `page.rs` | self-contained HTML pages | 443 |
+| `oauth.rs` | Google authorization code and PKCE | 379 |
+| `config.rs` | policy and defaults | 260 |
+| `user.rs` | account row and public view | 205 |
+| `account.rs` | email, password and Google-link changes | 147 |
 | `error.rs` | user-facing failures | 132 |
 | `mailer.rs` | delivery seam and memory mailer | 137 |
-| `mod.rs` | module surface | 84 |
+| `mod.rs` | module surface | 99 |
 | `token.rs` | purpose-scoped token values | 67 |
-| `migration.rs` | the `auth_tokens` table | 49 |
-| `tests.rs` | the Rust suite | 1,311 |
+| `migration.rs` | the `auth_tokens` and `auth_totp` tables | 69 |
+| `tests.rs` | the Rust suite | 1,578 |
 
 The Go package is smaller because it leaves persistence, mail delivery and the
 HTTP server to the application. [`PORTING.md`](PORTING.md) maps each Rust module

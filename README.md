@@ -3,14 +3,16 @@
 **A Devise-shaped authentication layer for Go's `net/http`.**
 
 Registration, Argon2id passwords, server-side sessions, CSRF, password
-recovery, confirmation, lockout, throttling, remember-me, tracking and magic
-links. Optional Google one-click auth is off by default. The package depends on
-`net/http`, the standard library and `golang.org/x/crypto/argon2`; it does not
-import a web framework, an ORM or a template engine.
+recovery, confirmation, lockout, throttling, remember-me, tracking, magic
+links, account email and password editing, authenticator-app two-factor
+authentication, and SMTP or queued mail. Optional Google one-click auth is off
+by default. The package depends on `net/http`, the standard library and
+`golang.org/x/crypto/argon2`; it does not import a web framework, an ORM or a
+template engine.
 
-- **Version:** v0.1.1
+- **Version:** v0.2.0
 - **Go:** 1.23 or newer
-- **Tests:** 30, all passing (`go test ./...`); `go test -race ./...` passes
+- **Tests:** 38, all passing (`go test ./...`); `go test -race ./...` passes
 - **License:** MIT
 
 ## Install it
@@ -18,12 +20,12 @@ import a web framework, an ORM or a template engine.
 In another Go project:
 
 ```bash
-go get github.com/Bindles/ironauth/auth@v0.1.1
+go get github.com/Bindles/ironauth/auth@v0.2.0
 ```
 
 The repository is public. The module path is
 `github.com/Bindles/ironauth`; the package is
-`github.com/Bindles/ironauth/auth`. The tag is `v0.1.1`.
+`github.com/Bindles/ironauth/auth`. The tag is `v0.2.0`.
 
 To work from a checkout:
 
@@ -145,14 +147,30 @@ a.RequestUnlock(ctx, email) error
 a.Unlock(ctx, token) (PublicUser, error)
 a.RequestMagicLink(ctx, email) error
 a.MagicSignIn(ctx, token, sess) (*SignIn, error)
+a.ChangeEmail(ctx, userID, email, password) (PublicUser, error)
+a.ChangePassword(ctx, userID, current, password, confirmation) error
+a.DisconnectGoogle(ctx, userID) error
+a.BeginTOTP(ctx, userID) (secret, uri string, err error)
+a.ConfirmTOTP(ctx, userID, code) ([]string, error)
+a.SignInTOTP(ctx, code, ip, sess) (*SignIn, error)
+a.DisableTOTP(ctx, userID, code) error
+a.RegenerateTOTPRecoveryCodes(ctx, userID, code) ([]string, error)
 a.GoogleStart(sess) (string, error)          // only when Google is configured
 a.GoogleCallback(ctx, code, state, ip, sess) (*SignIn, error)
 ```
 
 `SignIn` returns the user and, when `remember` is true, a raw remember token
-exactly once. Only its SHA-256 digest is stored. `SignOut` destroys the session
-and revokes every remember token for the account. `RevokeRemember` disposes of
-one token without ending the session.
+exactly once. Only its SHA-256 digest is stored. A sign-in on an account with
+TOTP enabled returns `TOTPRequired: true` and starts no session; pass the
+six-digit code or a recovery code to `SignInTOTP` in the same session.
+`SignOut` destroys the session and revokes every remember token for the
+account. `RevokeRemember` disposes of one token without ending the session.
+
+`BeginTOTP` stores a pending secret and returns its `otpauth://` URI.
+`ConfirmTOTP` turns the factor on and returns the only plaintext copy of the
+recovery codes. `ChangePassword` requires the current password unless the
+account has none yet, which is the case for an account first created through
+Google. A password change signs every other session out.
 
 Errors are `*auth.Error` values with an HTTP `Status`, a user-facing `Message`
 and optional field errors:
@@ -181,7 +199,16 @@ application/json`, for JSON.
 | `GET`, `POST` | `/auth/confirmation` | Confirm with `?token=`, resend without |
 | `GET`, `POST` | `/auth/unlock` | Unlock with `?token=`, request without |
 | `GET`, `POST` | `/auth/magic` | Magic-link page, request and sign-in |
-| `GET` | `/auth/session` | Current user and CSRF token |
+| `GET` | `/auth/session` | Current user and CSRF token (HTML redirects to the account page) |
+| `GET` | `/auth/account` | Account page: email, password, TOTP, Google |
+| `POST` | `/auth/account/email` | Change the email after checking the password |
+| `POST` | `/auth/account/password` | Change the password and sign out |
+| `POST` | `/auth/account/google/disconnect` | Unlink Google |
+| `POST` | `/auth/account/totp/start` | Create a TOTP secret |
+| `POST` | `/auth/account/totp/confirm` | Verify a code and turn TOTP on |
+| `POST` | `/auth/account/totp/disable` | Turn TOTP off with a code |
+| `POST` | `/auth/account/totp/recovery` | Replace the recovery codes |
+| `GET`, `POST` | `/auth/totp` | Second-factor page and action |
 | `GET` | `/auth/oauth/google/start` | Optional Google consent redirect |
 | `GET` | `/auth/oauth/google/callback` | Optional Google callback |
 
@@ -226,6 +253,7 @@ empty fields.
 | `AfterSignOutPath` | derived | HTML redirect after sign-out; defaults to `<PathPrefix>/login` |
 | `ThrottleAttempts` | 10 | Attempts allowed per key in the window |
 | `ThrottleWindow` | 5 minutes | Per-email cool-down window |
+| `TOTP` | 30s period, 6 digits, ±1 step, 10 recovery codes, 5-minute challenge | Authenticator-app second factor |
 | `Google` | `nil` | Optional Google OAuth client |
 | `Store` | `NewMemoryStore()` | Persistence seam |
 | `Mailer` | no-op | Delivery seam |
@@ -245,6 +273,9 @@ Several fields need a sentence:
   store.
 - **`SecureCookies`** marks both the shared session cookie and the separate
   remember cookie `Secure` when true. It never clears an existing `Secure`.
+- **`TOTP.Issuer`** defaults to `AppName`. `TOTP.Skew` is the number of
+  30-second steps accepted on each side; `0` uses the default of `1` and a
+  negative value is rejected. A `TOTP.Period` outside 1s–10m is rejected.
 - **`AfterSignOutPath`** is derived from `PathPrefix` when it is empty. Set it
   explicitly to send users somewhere else.
 
@@ -274,7 +305,8 @@ The contract matters as much as the method names:
   Field names are the snake_case user columns: `email`, `password_hash`,
   `failed_attempts`, `locked_at`, `session_version`, `confirmed_at`,
   `sign_in_count`, `current_sign_in_at`, `current_sign_in_ip`,
-  `last_sign_in_at`, `last_sign_in_ip`, `oauth_provider`, `oauth_subject`.
+  `last_sign_in_at`, `last_sign_in_ip`, `oauth_provider`, `oauth_subject`,
+  `totp_secret`, `totp_enabled_at`, `totp_recovery_hashes`.
 - `ConsumeToken` must atomically look up and delete, so a reset link cannot be
   replayed by two concurrent requests. Return `ErrNotFound` for an unknown
   digest or a digest issued for another purpose.
@@ -289,11 +321,26 @@ The contract matters as much as the method names:
 `GUIDES.md` has a PostgreSQL schema and the concurrency checklist.
 
 `Mailer` has one method, `Deliver(context.Context, Email) error`.
-`MemoryMailer` records messages for tests; production applications plug in
-their own provider. A delivery failure is not an account-existence signal: the
-service deliberately discards the error and answers the same way. A production
-mailer should log or record its own failures; it cannot rely on the auth
-service to surface them.
+`MemoryMailer` records messages for tests. `SMTPMailer` sends through a relay
+with STARTTLS (or implicit TLS on port 465). `QueueMailer` puts messages on a
+bounded in-memory queue with one worker and retries:
+
+```go
+smtpMailer := &auth.SMTPMailer{Config: auth.SMTPConfig{
+	Host: "smtp.example.com", Port: 587,
+	Username: os.Getenv("SMTP_USER"), Password: os.Getenv("SMTP_PASSWORD"),
+	From: "Notes <notes@example.com>",
+}}
+queue := auth.NewQueueMailer(smtpMailer, 256)
+defer queue.Close()
+cfg.Mailer = queue
+```
+
+A delivery failure is not an account-existence signal: the service
+deliberately discards the error and answers the same way. `QueueMailer` keeps
+the last failure in `LastError`, and an application should log it. `Close`
+drains the queue and waits for the worker; call it during shutdown. Do not use
+the in-memory queue as a durable job store.
 
 ## Sessions and CSRF
 
@@ -357,6 +404,29 @@ reset, because a victim of email pre-registration may not know the password.
 See `GOOGLE_SETUP.md` for a copy-paste brief for a free coding agent to walk a
 human through the console and verify the callback.
 
+## Account page and TOTP
+
+`GET {PathPrefix}/account` is the signed-in account page. It can change the
+email, change or set a password, disconnect Google, and manage
+authenticator-app two-factor authentication. An account created through Google
+has no password; it can set one without an old password, and it must do so
+before it can disconnect Google or change its email.
+
+TOTP enrollment gives the user a base32 secret and an `otpauth://` URI. After
+the app shows a valid code, the account page shows recovery codes exactly once.
+Each recovery code works once. Sign-in with a password, a magic link or Google
+all stop at `{PathPrefix}/totp` while the factor is on; no authenticated
+session exists until `SignInTOTP` succeeds. `SignInAfterReset` also stops at
+the second factor instead of starting a session.
+
+A remembered browser resumes from its remember token without a new code, the
+same way it resumes without a new password. If that is too weak for your
+threat model, do not issue remember tokens for accounts with TOTP enabled, or
+shorten `RememberFor`.
+
+The secret is stored in the user row so a custom `Store` can persist it. Treat
+the store as sensitive: a database copy contains the TOTP seeds.
+
 ## Security model
 
 - Argon2id (19 MiB, 2 iterations), random salt, 12-character minimum.
@@ -380,8 +450,12 @@ human through the console and verify the callback.
   `X-Frame-Options: DENY` and a restrictive CSP.
 - IP tracking uses `X-Forwarded-For`, `X-Real-IP` or the socket peer. Only trust
   forwarding headers behind a proxy that overwrites them.
-- The password hash, OAuth subject and session version are not in the JSON
-  user view.
+- TOTP secrets are stored as text in the user row; recovery codes are stored
+  as SHA-256 digests and are removed when used. A second factor is required
+  after password, magic-link and Google sign-in, and after a password reset
+  that would otherwise start a session.
+- The password hash, OAuth subject, TOTP secret, recovery digests and session
+  version are not in the JSON user view.
 
 ## Tests
 
@@ -391,12 +465,13 @@ go test -race ./...
 go vet ./...
 ```
 
-The 30 tests cover registration, duplicate emails, sign-in tracking, credential
+The 38 tests cover registration, duplicate emails, sign-in tracking, credential
 enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
 session revocation, confirmation, remember-me, magic links, throttling,
-timeouts, the memory store, the HTTP surface, session regeneration and the
-Google link rules. They use `httptest` and a cookie jar, not mocks of the HTTP
-layer.
+timeouts, the memory store, the HTTP surface, session regeneration, the Google
+link rules, account email and password changes, TOTP on every sign-in path,
+recovery codes, the TOTP algorithm vector, the SMTP client and the queued
+mailer. They use `httptest` and a cookie jar, not mocks of the HTTP layer.
 
 ## Documentation
 
@@ -410,16 +485,17 @@ layer.
 
 ## Scope for this release
 
-This release is the core Devise surface for one application: registration, password
-sign-in, shared server-side sessions, CSRF, password recovery, confirmation,
-lockout, throttling, remember-me, tracking, magic links and optional Google.
+This release covers the common Devise surface for one application:
+registration, password sign-in, shared server-side sessions, CSRF, password
+recovery, confirmation, lockout, throttling, remember-me, tracking, magic
+links, optional Google, account email and password editing, TOTP with recovery
+codes, and SMTP or queued mail.
 
-These are deliberately out of scope, not unfinished: WebAuthn/passkeys, TOTP,
-an administrator UI, account email editing, a provider table beyond Google,
-durable SQL or session adapters, background mail queues and a built-in mail
-transport. The `Store`, `Mailer`, `GoogleExchanger` and `SessionStore` seams are
-where an application adds them. The HTML pages are deliberately plain; they are
-a working surface, not a design system.
+These are deliberately out of scope, not unfinished: WebAuthn/passkeys, an
+administrator UI, a provider table beyond Google, durable SQL or session
+adapters, and durable background jobs. The `Store`, `Mailer`, `GoogleExchanger`
+and `SessionStore` seams are where an application adds them. The HTML pages are
+deliberately plain; they are a working surface, not a design system.
 
 ## Project
 

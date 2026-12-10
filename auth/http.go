@@ -83,6 +83,16 @@ func (a *Auth) Handler() http.Handler {
 	mux.HandleFunc("GET "+p+"/magic", a.handle(false, a.magic))
 	mux.HandleFunc("POST "+p+"/magic", a.handle(true, a.requestMagic))
 	mux.HandleFunc("GET "+p+"/session", a.handle(false, a.session))
+	mux.HandleFunc("GET "+p+"/account", a.handle(false, a.accountPage))
+	mux.HandleFunc("POST "+p+"/account/email", a.handle(true, a.changeEmail))
+	mux.HandleFunc("POST "+p+"/account/password", a.handle(true, a.changePassword))
+	mux.HandleFunc("POST "+p+"/account/google/disconnect", a.handle(true, a.disconnectGoogle))
+	mux.HandleFunc("POST "+p+"/account/totp/start", a.handle(true, a.startTOTP))
+	mux.HandleFunc("POST "+p+"/account/totp/confirm", a.handle(true, a.confirmTOTP))
+	mux.HandleFunc("POST "+p+"/account/totp/disable", a.handle(true, a.disableTOTP))
+	mux.HandleFunc("POST "+p+"/account/totp/recovery", a.handle(true, a.regenerateRecovery))
+	mux.HandleFunc("GET "+p+"/totp", a.handle(false, a.totpChallengePage))
+	mux.HandleFunc("POST "+p+"/totp", a.handle(true, a.totpChallenge))
 	if a.GoogleEnabled() {
 		mux.HandleFunc("GET "+p+"/oauth/google/start", a.handle(false, a.googleStart))
 		mux.HandleFunc("GET "+p+"/oauth/google/callback", a.handle(false, a.googleCallback))
@@ -260,6 +270,9 @@ func (a *Auth) login(in *incoming) *reply {
 	if err != nil {
 		return a.authError(in, err, a.loginHTML(in, form.Get("email"), errorMessage(err)))
 	}
+	if signIn.TOTPRequired {
+		return a.totpRequiredReply(in, signIn.User)
+	}
 	if signIn.RememberToken != "" {
 		return a.withRemember(in, signIn.RememberToken, a.signedIn(in, signIn.User, true))
 	}
@@ -357,6 +370,12 @@ func (a *Auth) reset(in *incoming) *reply {
 	}
 	a.settleRemember(in, false)
 	if a.cfg.SignInAfterReset {
+		if user.TOTPEnabled {
+			if in.wantsJSON {
+				return jsonReply(http.StatusOK, map[string]any{"reset": true, "user": user, "totp_required": true})
+			}
+			return redirectReply(http.StatusSeeOther, a.cfg.PathPrefix+"/totp")
+		}
 		if in.wantsJSON {
 			return jsonReply(http.StatusOK, map[string]any{"reset": true, "user": user})
 		}
@@ -410,6 +429,9 @@ func (a *Auth) magic(in *incoming) *reply {
 		if err != nil {
 			return a.authError(in, err, "")
 		}
+		if signIn.TOTPRequired {
+			return a.totpRequiredReply(in, signIn.User)
+		}
 		return a.signedIn(in, signIn.User, false)
 	}
 	return htmlReply(http.StatusOK, a.emailHTML(in, "Sign in without a password", "We will email a short-lived, single-use link.", a.cfg.PathPrefix+"/magic", "Email me a link"))
@@ -431,19 +453,7 @@ func (a *Auth) session(in *incoming) *reply {
 		}
 		return jsonReply(http.StatusOK, map[string]any{"user": user, "csrf_token": in.sess.CSRF()})
 	}
-	if in.user == nil {
-		return redirectReply(http.StatusSeeOther, a.cfg.PathPrefix+"/login")
-	}
-	google := ""
-	if a.cfg.Google != nil {
-		if in.user.GoogleConnected {
-			google = ` · <span class=muted>Google connected</span>`
-		} else {
-			google = ` · <a href="` + a.cfg.PathPrefix + `/oauth/google/start">Connect Google</a>`
-		}
-	}
-	return htmlReply(http.StatusOK, a.page("Your account", fmt.Sprintf("<h1>Your account</h1><p class=muted>Signed in as <strong>%s</strong>.</p><form method=post action=%q>%s<button class=secondary type=submit>Sign out</button></form><p class=links><a href=%q>Continue</a>%s</p>",
-		html.EscapeString(in.user.Email), a.cfg.PathPrefix+"/logout", csrfField(in.sess.CSRF()), a.cfg.AfterSignInPath, google)))
+	return a.accountPage(in)
 }
 
 func (a *Auth) googleStart(in *incoming) *reply {
@@ -458,6 +468,9 @@ func (a *Auth) googleCallback(in *incoming) *reply {
 	signIn, err := a.GoogleCallback(in.r.Context(), in.values.Get("code"), in.values.Get("state"), in.clientIP, in.sess)
 	if err != nil {
 		return a.authError(in, err, "")
+	}
+	if signIn.TOTPRequired {
+		return a.totpRequiredReply(in, signIn.User)
 	}
 	return a.signedIn(in, signIn.User, false)
 }
@@ -493,7 +506,7 @@ func csrfField(token string) string {
 func (a *Auth) page(title, content string) string {
 	return `<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><meta name=robots content=noindex><title>` +
 		html.EscapeString(title) + ` · ` + html.EscapeString(a.cfg.AppName) + `</title><style>
-:root{color-scheme:light dark;--bg:#f4f1ea;--card:#fffdf8;--ink:#1f2528;--muted:#667075;--line:#d9d3c7;--accent:#155e63;--danger:#a33a32}@media(prefers-color-scheme:dark){:root{--bg:#161a1b;--card:#202627;--ink:#eef0ec;--muted:#a2acab;--line:#394241;--accent:#7fc7c3;--danger:#ff8f86}}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}main{width:min(100%,420px);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:32px;box-shadow:0 14px 40px rgb(0 0 0/.08)}h1{margin:0 0 6px;font-size:1.65rem;letter-spacing:-.03em}p{margin:0 0 18px}.muted{color:var(--muted)}label{display:block;margin:14px 0;font-size:.9rem;font-weight:600}input[type=email],input[type=password]{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}.check{display:flex;gap:8px;align-items:center;font-weight:400}button{width:100%;margin-top:8px;padding:12px 14px;border:0;border-radius:10px;background:var(--accent);color:var(--card);font:600 1rem/1 inherit;cursor:pointer}button.secondary{background:transparent;color:var(--ink);border:1px solid var(--line)}.error{color:var(--danger);border:1px solid var(--danger);border-radius:10px;padding:10px 12px;font-size:.9rem}.links{margin:16px 0 0;color:var(--muted);font-size:.9rem}a{color:var(--accent)}.google{display:block;text-align:center;padding:11px;border:1px solid var(--line);border-radius:10px;margin-top:14px;text-decoration:none}
+:root{color-scheme:light dark;--bg:#f4f1ea;--card:#fffdf8;--ink:#1f2528;--muted:#667075;--line:#d9d3c7;--accent:#155e63;--danger:#a33a32}@media(prefers-color-scheme:dark){:root{--bg:#161a1b;--card:#202627;--ink:#eef0ec;--muted:#a2acab;--line:#394241;--accent:#7fc7c3;--danger:#ff8f86}}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}main{width:min(100%,420px);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:32px;box-shadow:0 14px 40px rgb(0 0 0/.08)}h1{margin:0 0 6px;font-size:1.65rem;letter-spacing:-.03em}p{margin:0 0 18px}.muted{color:var(--muted)}label{display:block;margin:14px 0;font-size:.9rem;font-weight:600}h2{margin:26px 0 8px;font-size:1.05rem;letter-spacing:-.01em}input[type=email],input[type=password],input[type=text]{display:block;width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}.secret code{display:block;word-break:break-all;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:.9rem}pre.codes{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:.95rem;line-height:1.7}.check{display:flex;gap:8px;align-items:center;font-weight:400}button{width:100%;margin-top:8px;padding:12px 14px;border:0;border-radius:10px;background:var(--accent);color:var(--card);font:600 1rem/1 inherit;cursor:pointer}button.secondary{background:transparent;color:var(--ink);border:1px solid var(--line)}.error{color:var(--danger);border:1px solid var(--danger);border-radius:10px;padding:10px 12px;font-size:.9rem}.links{margin:16px 0 0;color:var(--muted);font-size:.9rem}a{color:var(--accent)}.google{display:block;text-align:center;padding:11px;border:1px solid var(--line);border-radius:10px;margin-top:14px;text-decoration:none}
 </style></head><body><main>` + content + `</main></body></html>`
 }
 

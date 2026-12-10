@@ -22,6 +22,12 @@ const (
 	sessionSignedIn      = "auth.signed_in_at"
 	sessionOAuthState    = "auth.oauth_state"
 	sessionOAuthVerifier = "auth.oauth_verifier"
+	sessionTOTPUserID    = "auth.totp_user_id"
+	sessionTOTPVersion   = "auth.totp_version"
+	sessionTOTPStarted   = "auth.totp_started"
+	sessionTOTPRemember  = "auth.totp_remember"
+	sessionTOTPIP        = "auth.totp_ip"
+	sessionTOTPAttempts  = "auth.totp_attempts"
 )
 
 // Auth is the authentication service. It is safe for concurrent use.
@@ -49,6 +55,9 @@ type attempt struct {
 type SignIn struct {
 	User          PublicUser `json:"user"`
 	RememberToken string     `json:"remember_token,omitempty"`
+	// TOTPRequired means the password was correct but a second factor is
+	// pending. No authenticated session exists until SignInTOTP succeeds.
+	TOTPRequired bool `json:"totp_required,omitempty"`
 }
 
 // New validates cfg, supplies the safe defaults and returns a service.
@@ -102,6 +111,36 @@ func New(cfg Config) (*Auth, error) {
 	}
 	if cfg.ThrottleWindow <= 0 {
 		cfg.ThrottleWindow = def.ThrottleWindow
+	}
+	if cfg.TOTP.Issuer == "" {
+		cfg.TOTP.Issuer = cfg.AppName
+	}
+	if cfg.TOTP.Period <= 0 {
+		cfg.TOTP.Period = def.TOTP.Period
+	}
+	if cfg.TOTP.Period < time.Second || cfg.TOTP.Period > 10*time.Minute {
+		return nil, errors.New("auth: TOTP.Period must be between 1s and 10m")
+	}
+	if cfg.TOTP.Skew < 0 {
+		return nil, errors.New("auth: TOTP.Skew must be 0 or more")
+	}
+	if cfg.TOTP.Skew == 0 {
+		cfg.TOTP.Skew = def.TOTP.Skew
+	}
+	if cfg.TOTP.Digits == 0 {
+		cfg.TOTP.Digits = def.TOTP.Digits
+	}
+	if cfg.TOTP.Digits < 6 || cfg.TOTP.Digits > 8 {
+		return nil, errors.New("auth: TOTP.Digits must be 6, 7 or 8")
+	}
+	if cfg.TOTP.RecoveryCodes == 0 {
+		cfg.TOTP.RecoveryCodes = def.TOTP.RecoveryCodes
+	}
+	if cfg.TOTP.RecoveryCodes < 0 || cfg.TOTP.RecoveryCodes > 32 {
+		return nil, errors.New("auth: TOTP.RecoveryCodes must be between 0 and 32")
+	}
+	if cfg.TOTP.ChallengeTTL <= 0 {
+		cfg.TOTP.ChallengeTTL = def.TOTP.ChallengeTTL
 	}
 	if cfg.AfterSignInPath == "" {
 		cfg.AfterSignInPath = def.AfterSignInPath
@@ -338,7 +377,7 @@ func (a *Auth) SignIn(ctx context.Context, email, password string, remember bool
 		return nil, unconfirmedError()
 	}
 	a.clearThrottle("login:" + email)
-	return a.completeSignIn(ctx, u, remember, ip, sess)
+	return a.finishSignIn(ctx, u, remember, ip, sess)
 }
 
 func (a *Auth) recordFailure(ctx context.Context, u *User) error {
@@ -531,6 +570,7 @@ func (a *Auth) SignOut(ctx context.Context, user *PublicUser, sess *Session) err
 		}
 	}
 	if sess != nil {
+		a.clearTOTPChallenge(sess)
 		sess.Destroy()
 	}
 	return nil
@@ -584,7 +624,11 @@ func (a *Auth) ResetPassword(ctx context.Context, raw, password, confirmation st
 		sess.Destroy()
 	}
 	if a.cfg.SignInAfterReset && sess != nil {
-		a.startSession(u, sess)
+		if u.TOTPEnabledAt.IsZero() {
+			a.startSession(u, sess)
+		} else {
+			a.startTOTPChallenge(u, false, "", sess)
+		}
 	}
 	return u.public(), nil
 }
@@ -694,7 +738,7 @@ func (a *Auth) MagicSignIn(ctx context.Context, raw string, sess *Session) (*Sig
 	if a.cfg.Confirmable && u.ConfirmedAt.IsZero() && !a.grace(u) {
 		return nil, unconfirmedError()
 	}
-	return a.completeSignIn(ctx, u, false, "", sess)
+	return a.finishSignIn(ctx, u, false, "", sess)
 }
 
 func (a *Auth) allowAttempt(key string) bool {

@@ -101,20 +101,21 @@ default path, and to write down the edges.
 
 ## What it refuses to do
 
-No WebAuthn or passkeys. No TOTP. No administrator UI. No account editing. No
-provider table beyond Google. No built-in SMTP client. No background queue. No
-"remember me on ten devices" — issuing a new remember token retires the old
-one, matching Devise.
+No WebAuthn or passkeys. No administrator UI. No provider table beyond Google.
+No durable job queue. No "remember me on ten devices" — issuing a new remember
+token retires the old one, matching Devise. TOTP, account editing, an SMTP
+client and a bounded in-memory mail queue are in, because they close real gaps
+without changing the shape.
 
-Those are not omissions by accident. Each one is a product decision, an
-application policy or a larger surface than an auth core should own. The
-`Store`, `Mailer` and `GoogleExchanger` seams are where an application adds
-them.
+Those boundaries are not omissions by accident. Each remaining one is a product
+decision, an application policy or a larger surface than an auth core should
+owner. The `Store`, `Mailer` and `GoogleExchanger` seams are where an
+application adds them.
 
 ## Try it
 
 ```bash
-go get github.com/Bindles/ironauth/auth@v0.1.1
+go get github.com/Bindles/ironauth/auth@v0.2.0
 ```
 
 The [tutorial](TUTORIAL.md) builds a working `net/http` app in 15 minutes. The

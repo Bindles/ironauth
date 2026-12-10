@@ -19,7 +19,7 @@ for tests; the [guides](GUIDES.md) show the production seams.
 mkdir notes
 cd notes
 go mod init notes
-go get github.com/Bindles/ironauth/auth@v0.1.1
+go get github.com/Bindles/ironauth/auth@v0.2.0
 ```
 
 The last command adds the module to `go.mod` and `go.sum`. The package is
@@ -166,7 +166,23 @@ default). The old password stops working and every older session is signed out.
 If the address has no account, the page answers the same way and no mail is
 sent. That is deliberate: the response must not reveal which addresses exist.
 
-## 5. Call the JSON API
+## 5. Edit the account and add two-factor authentication
+
+1. Open <http://localhost:3000/auth/account> while signed in.
+2. Change the password. The handler signs you out, so sign in again with the
+   new password.
+3. Under **Two-factor authentication**, choose **Set up**. The page shows a
+   secret and an `otpauth://` link.
+4. Add the secret to an authenticator app, enter the six-digit code and submit.
+5. Save the recovery codes. They are shown once and each works once.
+6. Sign out and sign in again. After the password, the app sends you to
+   `/auth/totp` and asks for a code before it starts the session.
+
+Magic links and Google sign-in stop at the same page while TOTP is on. A
+remembered browser can still resume without a new code; do not enable
+remember-me if that is too weak for your application.
+
+## 6. Call the JSON API
 
 The same routes answer JSON. A mutation needs a session cookie and its CSRF
 token:
@@ -197,7 +213,7 @@ To make an API route return JSON on an anonymous request, do not reuse the
 redirecting middleware. Check `CurrentUser` and answer `401` yourself; the
 session is already available from `Sessions().Load(r)`.
 
-## 6. Test the handler
+## 7. Test the handler
 
 Go's `httptest` package runs the real handler without a socket:
 
@@ -227,14 +243,15 @@ func TestLoginPage(t *testing.T) {
 `mailer.Last(auth.PurposeReset)` and post it back. Set `Config.Now` to a fixed
 clock to test expiry without sleeping.
 
-## 7. Choose production settings
+## 8. Choose production settings
 
 Before real users:
 
 - Set `BaseURL` to the public `https://` origin.
 - Set `SecureCookies: true`, or set `Sessions.Secure` yourself.
 - Plug in a durable `Store`; `MemoryStore` loses every account on restart.
-- Plug in a real `Mailer`; the no-op mailer drops reset and confirmation mail.
+- Plug in a real `Mailer`; `SMTPMailer` and `QueueMailer` are included, and
+  the no-op mailer drops reset and confirmation mail.
 - Read the [production guides](GUIDES.md) and the [security model](README.md#security-model).
 
 ## Where next

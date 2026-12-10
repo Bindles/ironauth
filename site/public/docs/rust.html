@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.1.1</small>
+            <small>v0.2.0</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -107,8 +107,8 @@ The Rust implementation is not in this repository. It lives in
 <li><strong>Source:</strong> <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>crates/iron/src/auth/</code></a></li>
 <li><strong>Manual:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH.md" target="_blank" rel="noreferrer"><code>AUTH.md</code></a></li>
 <li><strong>Google setup:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md" target="_blank" rel="noreferrer"><code>AUTH_GOOGLE_SETUP.md</code></a></li>
-<li><strong>Tests:</strong> 36</li>
-<li><strong>Size:</strong> 12 modules, about 4,735 lines</li>
+<li><strong>Tests:</strong> 44 auth tests with the <code>oauth</code> feature</li>
+<li><strong>Size:</strong> 13 modules, about 6,426 lines</li>
 </ul>
 <h2 id="why-it-is-not-a-separate-repository">Why it is not a separate repository</h2>
 <p>The Rust module is part of iron on purpose. It uses iron&#39;s typed ORM adapter,
@@ -131,32 +131,42 @@ module.</p>
 <tbody><tr>
 <td><code>service.rs</code></td>
 <td>register, sign in, reset, confirm, lockout, magic links</td>
-<td>964</td>
+<td>988</td>
 </tr>
 <tr>
 <td><code>http.rs</code></td>
 <td>routes, CSRF, cookies, JSON and HTML replies</td>
-<td>933</td>
+<td>1,305</td>
 </tr>
 <tr>
-<td><code>oauth.rs</code></td>
-<td>Google authorization code and PKCE</td>
-<td>366</td>
+<td><code>totp.rs</code></td>
+<td>authenticator secrets, challenges and recovery codes</td>
+<td>617</td>
 </tr>
 <tr>
 <td><code>page.rs</code></td>
 <td>self-contained HTML pages</td>
-<td>297</td>
+<td>443</td>
+</tr>
+<tr>
+<td><code>oauth.rs</code></td>
+<td>Google authorization code and PKCE</td>
+<td>379</td>
 </tr>
 <tr>
 <td><code>config.rs</code></td>
 <td>policy and defaults</td>
-<td>201</td>
+<td>260</td>
 </tr>
 <tr>
 <td><code>user.rs</code></td>
 <td>account row and public view</td>
-<td>194</td>
+<td>205</td>
+</tr>
+<tr>
+<td><code>account.rs</code></td>
+<td>email, password and Google-link changes</td>
+<td>147</td>
 </tr>
 <tr>
 <td><code>error.rs</code></td>
@@ -171,7 +181,7 @@ module.</p>
 <tr>
 <td><code>mod.rs</code></td>
 <td>module surface</td>
-<td>84</td>
+<td>99</td>
 </tr>
 <tr>
 <td><code>token.rs</code></td>
@@ -180,13 +190,13 @@ module.</p>
 </tr>
 <tr>
 <td><code>migration.rs</code></td>
-<td>the <code>auth_tokens</code> table</td>
-<td>49</td>
+<td>the <code>auth_tokens</code> and <code>auth_totp</code> tables</td>
+<td>69</td>
 </tr>
 <tr>
 <td><code>tests.rs</code></td>
 <td>the Rust suite</td>
-<td>1,311</td>
+<td>1,578</td>
 </tr>
 </tbody></table></div>
 <p>The Go package is smaller because it leaves persistence, mail delivery and the
@@ -239,7 +249,7 @@ generated from the other.</p>
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.0 · 2026</p>
   </footer>
 </body>
 </html>

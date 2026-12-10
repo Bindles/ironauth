@@ -124,16 +124,10 @@ func (a *Auth) GoogleCallback(ctx context.Context, code, state, ip string, sess 
 		return nil, internalError(err)
 	}
 	if errors.Is(err, ErrNotFound) {
-		suffix, serr := randomToken()
-		if serr != nil {
-			return nil, internalError(serr)
-		}
-		hash, herr := hashPassword("oauth-" + profile.Subject + "-" + suffix)
-		if herr != nil {
-			return nil, internalError(herr)
-		}
+		// No local password: ChangePassword can set one without an old
+		// password, and password sign-in stays impossible until it does.
 		u = &User{
-			Email: email, PasswordHash: hash, ConfirmedAt: a.now(),
+			Email: email, ConfirmedAt: a.now(),
 			OAuthProvider: "google", OAuthSubject: profile.Subject,
 		}
 		if err := a.store.CreateUser(ctx, u); err != nil {
@@ -142,7 +136,7 @@ func (a *Auth) GoogleCallback(ctx context.Context, code, state, ip string, sess 
 			// account instead of returning a server error.
 			if errors.Is(err, ErrConflict) {
 				if existing, lookupErr := a.store.UserByOAuthSubject(ctx, "google", profile.Subject); lookupErr == nil {
-					return a.completeSignIn(ctx, existing, false, ip, sess)
+					return a.finishSignIn(ctx, existing, false, ip, sess)
 				}
 				if _, lookupErr := a.store.UserByEmail(ctx, email); lookupErr == nil {
 					return nil, &Error{Status: http.StatusConflict, Message: "That email is already used by another account."}
@@ -205,7 +199,7 @@ func (a *Auth) GoogleCallback(ctx context.Context, code, state, ip string, sess 
 			}
 		}
 	}
-	return a.completeSignIn(ctx, u, false, ip, sess)
+	return a.finishSignIn(ctx, u, false, ip, sess)
 }
 
 type httpGoogle struct {

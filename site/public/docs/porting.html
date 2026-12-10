@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.1.1</small>
+            <small>v0.2.0</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -162,9 +162,24 @@ behaviour</strong> and let each language hold it in its own shape.</p>
 <td><code>http.go</code></td>
 </tr>
 <tr>
+<td><code>totp.rs</code></td>
+<td>authenticator codes, challenges and recovery codes</td>
+<td><code>totp.go</code></td>
+</tr>
+<tr>
+<td><code>account.rs</code></td>
+<td>email, password and Google-link changes</td>
+<td><code>account.go</code></td>
+</tr>
+<tr>
 <td><code>oauth.rs</code></td>
 <td>Google authorization code + PKCE</td>
 <td><code>oauth.go</code></td>
+</tr>
+<tr>
+<td><code>mailer.rs</code></td>
+<td>delivery seam and memory mailer</td>
+<td><code>types.go</code>, <code>mail.go</code> (SMTP and queue)</td>
 </tr>
 <tr>
 <td><code>migration.rs</code></td>
@@ -173,8 +188,8 @@ behaviour</strong> and let each language hold it in its own shape.</p>
 </tr>
 <tr>
 <td><code>tests.rs</code></td>
-<td>36 Rust tests</td>
-<td><code>auth_test.go</code> (30 Go tests)</td>
+<td>44 Rust auth tests</td>
+<td><code>auth_test.go</code> (38 Go tests)</td>
 </tr>
 </tbody></table></div>
 <p>The Go port is a standalone module, <code>github.com/Bindles/ironauth</code>, so an
@@ -298,8 +313,9 @@ upgrades the store&#39;s <code>Secure</code> flag.</li>
 <code>fmt.Sscanf</code>, so <code>12junk</code> is not a user id.</li>
 </ul>
 <h2 id="the-test-port">The test port</h2>
-<p>The Rust suite has 36 tests across the service, HTTP layer, OAuth and the
-migration. The Go suite has 30, organised around the same risks:</p>
+<p>The Rust auth suite has 44 tests across the service, HTTP layer, account
+editing, TOTP, OAuth and the migrations. The Go suite has 38, organised around
+the same risks:</p>
 <ul>
 <li>HTTP flows with <code>httptest</code> and a real cookie jar: register, sign in, session,
 logout, CSRF rejection.</li>
@@ -319,14 +335,17 @@ part of the release check.</p>
 <h2 id="what-the-port-does-not-do">What the port does not do</h2>
 <p>It does not port the ORM, migrations, templates, the Rust <code>Auth</code> middleware for
 iron controllers, or the <code>oauth</code> Cargo feature boundary. It does not add
-WebAuthn, TOTP, an admin UI or a multi-provider table. Those are application
-products or policy, not auth core.</p>
+WebAuthn, an admin UI or a multi-provider table. Those are application products
+or policy, not auth core.</p>
 <h2 id="how-to-extend-it">How to extend it</h2>
 <ul>
 <li><strong>Another database:</strong> implement <code>Store</code>. Follow the four concurrency rules in
 <a href="/docs/guides">GUIDES.md</a>.</li>
 <li><strong>Another mail provider:</strong> implement <code>Mailer</code>, or wrap a function with
-<code>MailerFunc</code> from the guides.</li>
+<code>MailerFunc</code> from the guides. <code>SMTPMailer</code> and <code>QueueMailer</code> are included.</li>
+<li><strong>A different second factor:</strong> WebAuthn is still out of scope. TOTP is in
+<code>totp.go</code>, with recovery codes and one challenge helper shared by every
+sign-in path.</li>
 <li><strong>Another OAuth provider:</strong> implement <code>GoogleExchanger</code> for tests, or add a
 provider-specific exchanger and a second callback route. The current service
 is deliberately Google-shaped; a provider table is a larger change.</li>
@@ -355,7 +374,7 @@ field and the <code>no-store</code> headers.</li>
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.0 · 2026</p>
   </footer>
 </body>
 </html>

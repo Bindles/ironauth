@@ -4,6 +4,27 @@ All notable changes to `ironauth` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.2.0 — 2026-12-10
+
+Account, second-factor and mail features. The module path is unchanged.
+
+- Account page at `{PathPrefix}/account`: change the email after checking the
+  current password, change or set a password, disconnect Google, and manage
+  two-factor authentication.
+- TOTP with a 30-second period, six digits, a one-step clock window and ten
+  one-time recovery codes. Password, magic-link and Google sign-in all stop at
+  `{PathPrefix}/totp`; `SignInAfterReset` does too.
+- `SMTPMailer` with STARTTLS or implicit TLS, and `QueueMailer` with a bounded
+  queue, one worker and retries.
+- Google-created accounts have no local password. They can set one from the
+  account page without an old password.
+- New `PublicUser` fields: `password_set`, `totp_enabled`,
+  `totp_recovery_codes`.
+- New user fields for a custom store: `totp_secret`, `totp_enabled_at`,
+  `totp_recovery_hashes`.
+- 38 tests, including the TOTP algorithm vector, every TOTP sign-in path, the
+  SMTP client and the queued mailer.
+
 ## v0.1.1 — 2026-12-10
 
 Documentation and site patch. No Go API changes.

@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.1.1</small>
+            <small>v0.2.0</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -123,6 +123,10 @@ the client address.</li>
 the package&#39;s per-email throttle.</li>
 <li><input disabled="" type="checkbox"> Logs do not contain passwords, tokens, session ids or mail bodies.</li>
 <li><input disabled="" type="checkbox"> <code>go test -race ./...</code> passes in CI.</li>
+<li><input disabled="" type="checkbox"> The mailer is monitored, and <code>QueueMailer.Close</code> runs during shutdown if
+the queue is used.</li>
+<li><input disabled="" type="checkbox"> The store persists <code>totp_secret</code>, <code>totp_enabled_at</code> and
+<code>totp_recovery_hashes</code>; treat a dump as sensitive.</li>
 </ul>
 <h2 id="a-sql-store">A SQL store</h2>
 <p><code>Store</code> is a small interface, but four methods carry the concurrency rules:
@@ -133,7 +137,7 @@ that landed while the request was in flight.</p>
 <pre><code class="language-sql">create table auth_users (
     id                  bigserial primary key,
     email               text not null unique,
-    password_hash       text not null,
+    password_hash       text not null default &#39;&#39;,
     confirmed_at        timestamptz,
     failed_attempts     integer not null default 0,
     locked_at           timestamptz,
@@ -145,6 +149,9 @@ that landed while the request was in flight.</p>
     session_version     integer not null default 0,
     oauth_provider      text,
     oauth_subject       text,
+    totp_secret         text not null default &#39;&#39;,
+    totp_enabled_at     timestamptz,
+    totp_recovery_hashes text not null default &#39;&#39;,
     created_at          timestamptz not null,
     updated_at          timestamptz not null
 );
@@ -205,6 +212,9 @@ snake_case names; reject anything else:</p>
 	&quot;session_version&quot;:     &quot;session_version&quot;,
 	&quot;oauth_provider&quot;:      &quot;oauth_provider&quot;,
 	&quot;oauth_subject&quot;:       &quot;oauth_subject&quot;,
+	&quot;totp_secret&quot;:         &quot;totp_secret&quot;,
+	&quot;totp_enabled_at&quot;:     &quot;totp_enabled_at&quot;,
+	&quot;totp_recovery_hashes&quot;: &quot;totp_recovery_hashes&quot;,
 }
 
 func (s *SQLStore) UpdateUserFields(ctx context.Context, id int64, fields map[string]any) error {
@@ -247,9 +257,10 @@ before an insert or lookup, so another caller cannot create
 the normalized address.</p>
 <h3 id="do-not-expose-the-private-columns">Do not expose the private columns</h3>
 <p><code>PublicUser</code> is the JSON-safe view and deliberately omits <code>PasswordHash</code>,
-<code>OAuthSubject</code> and <code>SessionVersion</code>. Do not serialize <code>User</code> to a client.
-<code>User.PasswordHash</code> and <code>User.OAuthSubject</code> have <code>json:&quot;-&quot;</code>, but an explicit
-view is clearer.</p>
+<code>OAuthSubject</code>, <code>TOTPSecret</code>, <code>TOTPRecoveryHashes</code> and <code>SessionVersion</code>. Do not
+serialize <code>User</code> to a client. The private <code>User</code> fields have <code>json:&quot;-&quot;</code>, but an
+explicit view is clearer. Treat a database dump as sensitive: it contains TOTP
+seeds.</p>
 <h2 id="mail-delivery">Mail delivery</h2>
 <p><code>Mailer</code> is one method:</p>
 <pre><code class="language-go">type MailerFunc func(context.Context, auth.Email) error
@@ -274,6 +285,25 @@ discards a delivery error, so a mail outage cannot become an account-existence
 signal; the mailer should log or record its own failures.</p>
 <p>For local development, <code>auth.NewMemoryMailer()</code> records messages and
 <code>MemoryMailer.Last(auth.PurposeReset)</code> returns the most recent reset message.</p>
+<p><code>SMTPMailer</code> is a real transport. It uses STARTTLS when the server offers it
+and implicit TLS when <code>ImplicitTLS</code> is true:</p>
+<pre><code class="language-go">mailer := &amp;auth.SMTPMailer{Config: auth.SMTPConfig{
+	Host: &quot;smtp.example.com&quot;, Port: 587,
+	Username: os.Getenv(&quot;SMTP_USER&quot;), Password: os.Getenv(&quot;SMTP_PASSWORD&quot;),
+	From: &quot;Notes &lt;notes@example.com&gt;&quot;, Timeout: 15 * time.Second,
+}}
+cfg.Mailer = mailer
+</code></pre>
+<p>For a slow relay, put <code>NewQueueMailer(mailer, 256)</code> in front of it. <code>Deliver</code>
+then returns after the memory enqueue, and one worker retries each message.
+Call <code>Close</code> during shutdown:</p>
+<pre><code class="language-go">queue := auth.NewQueueMailer(mailer, 256)
+cfg.Mailer = queue
+defer queue.Close()
+</code></pre>
+<p>The queue is not durable. A process exit loses queued messages; use a real job
+queue when that matters. A full queue rejects the message with an error and the
+service discards it, so monitor <code>LastError()</code> and the queue depth in production.</p>
 <h2 id="reverse-proxies-and-client-ip">Reverse proxies and client IP</h2>
 <p><code>clientIP</code> uses, in order:</p>
 <ol>
@@ -404,11 +434,20 @@ the boundary to a real provider and why tests use the memory mailer.</p>
 <td>magic links</td>
 <td><code>RequestMagicLink</code>, <code>MagicSignIn</code></td>
 </tr>
+<tr>
+<td>account editing</td>
+<td><code>ChangeEmail</code>, <code>ChangePassword</code>, <code>DisconnectGoogle</code></td>
+</tr>
+<tr>
+<td><code>two_factor_authentication</code></td>
+<td><code>BeginTOTP</code>, <code>ConfirmTOTP</code>, <code>SignInTOTP</code></td>
+</tr>
 </tbody></table></div>
-<p><code>registerable</code> means account creation; editing an existing account is not
-shipped. The shared <code>auth_tokens</code> table replaces Devise&#39;s per-purpose columns
+<p>The shared <code>auth_tokens</code> table replaces Devise&#39;s per-purpose columns
 (<code>reset_password_token</code>, <code>confirmation_token</code>, <code>unlock_token</code>): one table hashes
-every token, records its purpose and expiry, and deletes it on use.</p>
+every token, records its purpose and expiry, and deletes it on use. TOTP uses
+columns on the user row because it has one active secret. Recovery codes are
+hashed and stored as a newline-separated list.</p>
 <h2 id="security-checklist">Security checklist</h2>
 <ul>
 <li>Serve auth over HTTPS. <code>SecureCookies</code> only marks cookies; it does not
@@ -428,6 +467,10 @@ path.</li>
 <li>Treat reset, confirmation, unlock and magic links as passwords. They are
 single-use, expiring and hashed at rest, but they are still credentials in an
 inbox.</li>
+<li>Require TOTP for privileged accounts, and store the TOTP secret as carefully
+as the password hash. A database copy can generate valid codes.</li>
+<li>Decide whether a remembered browser may skip the second factor. This release
+allows it. If it should not, do not issue remember tokens for TOTP accounts.</li>
 <li>Keep the package and <code>golang.org/x/crypto</code> current.</li>
 </ul>
 
@@ -450,7 +493,7 @@ inbox.</li>
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.0 · 2026</p>
   </footer>
 </body>
 </html>

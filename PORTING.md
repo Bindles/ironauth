@@ -24,9 +24,12 @@ The source of truth is the Rust auth module in
 | `service.rs` | register, sign in, reset, confirm, lockout, magic links | `auth.go` |
 | `http.rs` | routes, CSRF, JSON/HTML replies, cookies | `http.go` |
 | `page.rs` | self-contained HTML pages | `http.go` |
+| `totp.rs` | authenticator codes, challenges and recovery codes | `totp.go` |
+| `account.rs` | email, password and Google-link changes | `account.go` |
 | `oauth.rs` | Google authorization code + PKCE | `oauth.go` |
+| `mailer.rs` | delivery seam and memory mailer | `types.go`, `mail.go` (SMTP and queue) |
 | `migration.rs` | the `auth_tokens` table | not ported; see [GUIDES.md](GUIDES.md) |
-| `tests.rs` | 36 Rust tests | `auth_test.go` (30 Go tests) |
+| `tests.rs` | 44 Rust auth tests | `auth_test.go` (38 Go tests) |
 
 The Go port is a standalone module, `github.com/Bindles/ironauth`, so an
 application can fetch the package without a Rust toolchain or the rest of the
@@ -116,8 +119,9 @@ covered by tests:
 
 ## The test port
 
-The Rust suite has 36 tests across the service, HTTP layer, OAuth and the
-migration. The Go suite has 30, organised around the same risks:
+The Rust auth suite has 44 tests across the service, HTTP layer, account
+editing, TOTP, OAuth and the migrations. The Go suite has 38, organised around
+the same risks:
 
 - HTTP flows with `httptest` and a real cookie jar: register, sign in, session,
   logout, CSRF rejection.
@@ -139,15 +143,18 @@ part of the release check.
 
 It does not port the ORM, migrations, templates, the Rust `Auth` middleware for
 iron controllers, or the `oauth` Cargo feature boundary. It does not add
-WebAuthn, TOTP, an admin UI or a multi-provider table. Those are application
-products or policy, not auth core.
+WebAuthn, an admin UI or a multi-provider table. Those are application products
+or policy, not auth core.
 
 ## How to extend it
 
 - **Another database:** implement `Store`. Follow the four concurrency rules in
   [GUIDES.md](GUIDES.md).
 - **Another mail provider:** implement `Mailer`, or wrap a function with
-  `MailerFunc` from the guides.
+  `MailerFunc` from the guides. `SMTPMailer` and `QueueMailer` are included.
+- **A different second factor:** WebAuthn is still out of scope. TOTP is in
+  `totp.go`, with recovery codes and one challenge helper shared by every
+  sign-in path.
 - **Another OAuth provider:** implement `GoogleExchanger` for tests, or add a
   provider-specific exchanger and a second callback route. The current service
   is deliberately Google-shaped; a provider table is a larger change.

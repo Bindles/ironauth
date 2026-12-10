@@ -46,15 +46,16 @@
         <h1>Devise's shape.<br><em>Go's standard library.</em></h1>
         <p class="lede">
           Registration, Argon2id passwords, server-side sessions, CSRF, password
-          recovery, confirmation, lockout, throttling, remember-me, tracking and
-          magic links. Optional Google one-click is off by default.
+          recovery, confirmation, lockout, throttling, remember-me, tracking,
+          magic links, account editing, authenticator-app two-factor and SMTP or
+          queued mail. Optional Google one-click is off by default.
         </p>
-        <p class="install"><span>Install</span><code>go get github.com/Bindles/ironauth/auth@v0.1.1</code></p>
+        <p class="install"><span>Install</span><code>go get github.com/Bindles/ironauth/auth@v0.2.0</code></p>
         <div class="actions">
           <a class="btn" href="/docs/readme">Read the manual</a>
           <a class="btn btn-ghost" href="https://github.com/Bindles/ironauth">View source</a>
         </div>
-        <p class="hero-note">30 tests · 1 dependency · no framework, no ORM, no template engine</p>
+        <p class="hero-note">38 tests · 1 dependency · no framework, no ORM, no template engine</p>
       </div>
 
       <div class="hero-code" aria-label="Minimal Go program">
@@ -96,10 +97,10 @@
     </section>
 
     <section class="metrics" aria-label="At a glance">
-      <div><strong>30</strong><span>tests, plus race</span></div>
+      <div><strong>38</strong><span>tests, plus race</span></div>
       <div><strong>1</strong><span>Go dependency</span></div>
       <div><strong>0</strong><span>framework lock-in</span></div>
-      <div><strong>v0.1.1</strong><span>MIT licensed</span></div>
+      <div><strong>v0.2.0</strong><span>MIT licensed</span></div>
     </section>
 
     <section class="section split" id="why">
@@ -117,7 +118,8 @@
         <p>
           <strong>ironauth is the Devise shape for Go.</strong> It gives you the
           full surface — registration, confirmation, recovery, remember-me,
-          lockout, tracking and magic links — as one package. Mount
+          lockout, tracking, magic links, account editing and TOTP — as one
+          package. Mount
           <code>a.Handler()</code> under <code>/auth</code>, or call the service
           from your own handlers.
         </p>
@@ -201,12 +203,30 @@
         </article>
         <article class="card">
           <span class="num">11</span>
+          <h3>Account editing</h3>
+          <p>Change the email after checking the password, change or set a password, and disconnect Google. A Google-only account must set a password first.</p>
+          <p class="tagline"><code>GET /auth/account</code></p>
+        </article>
+        <article class="card">
+          <span class="num">12</span>
+          <h3>Two-factor authentication</h3>
+          <p>TOTP with a 30-second period, a one-step clock window and ten one-time recovery codes. Password, magic-link and Google sign-in all stop at the code page.</p>
+          <p class="tagline"><code>otpauth://</code> · recovery codes</p>
+        </article>
+        <article class="card">
+          <span class="num">13</span>
+          <h3>SMTP and queue</h3>
+          <p>A STARTTLS or implicit-TLS SMTP client, plus a bounded in-memory queue with retries. Plug in a provider instead when you need it.</p>
+          <p class="tagline">real mail · no vendor lock-in</p>
+        </article>
+        <article class="card">
+          <span class="num">14</span>
           <h3>JSON and HTML</h3>
           <p>The same routes answer both. The pages are self-contained strings with no JavaScript and no external assets; the JSON shape is stable and small.</p>
           <p class="tagline"><code>Accept: application/json</code></p>
         </article>
         <article class="card">
-          <span class="num">12</span>
+          <span class="num">15</span>
           <h3>Small seams</h3>
           <p><code>Store</code>, <code>Mailer</code> and <code>SessionStore</code> are interfaces. A memory store and mailer ship for tests; production plugs in SQL and a provider.</p>
           <p class="tagline">No ORM, no framework imports</p>
@@ -222,8 +242,8 @@
           <p>
             The Go package is a second translation. The Rust implementation lives
             in the <a href="https://github.com/Bindles/iron">iron</a> framework at
-            <code>crates/iron/src/auth</code>: 12 modules, about 4,735 lines and
-            36 tests.
+            <code>crates/iron/src/auth</code>: 13 modules, about 6,426 lines and
+            44 tests.
           </p>
           <p>
             It depends on iron's typed ORM, session store, axum router and
@@ -297,7 +317,7 @@
         </div>
 
         <ol>
-          <li><strong>Create a module and add the package.</strong><br><code>go mod init notes</code><br><code>go get github.com/Bindles/ironauth/auth@v0.1.1</code></li>
+          <li><strong>Create a module and add the package.</strong><br><code>go mod init notes</code><br><code>go get github.com/Bindles/ironauth/auth@v0.2.0</code></li>
           <li><strong>Mount the handler.</strong> Register both <code>/auth</code> and <code>/auth/</code>; the handler owns every route under its prefix.</li>
           <li><strong>Share the session.</strong> Load it, call <code>CurrentUser</code>, commit it before you write the response. One cookie carries auth state and your own values.</li>
           <li><strong>Choose production seams.</strong> A durable <code>Store</code>, a real <code>Mailer</code>, a public <code>BaseURL</code> and <code>SecureCookies: true</code>. The guides have a PostgreSQL schema and the concurrency contract.</li>
@@ -375,6 +395,9 @@
             <li>Sign-in tracking</li>
             <li>Magic links</li>
             <li>Optional Google</li>
+            <li>Account editing</li>
+            <li>TOTP and recovery codes</li>
+            <li>SMTP and queued mail</li>
             <li>JSON and HTML</li>
             <li>Store and Mailer seams</li>
           </ul>
@@ -384,14 +407,11 @@
           <p>Each is a product decision, an application policy or a larger surface than an auth core should own.</p>
           <ul>
             <li>WebAuthn / passkeys</li>
-            <li>TOTP</li>
             <li>Administrator UI</li>
-            <li>Account email editor</li>
             <li>Provider table</li>
             <li>SQL adapter</li>
             <li>Shared session adapter</li>
-            <li>Background mail queue</li>
-            <li>Built-in mail transport</li>
+            <li>Durable job queue</li>
           </ul>
         </div>
       </div>
@@ -401,7 +421,7 @@
       <div>
         <h2>Read the code.<br>Argue with the rules.</h2>
         <p>
-          MIT licensed. One dependency. 30 tests plus the race detector. The
+          MIT licensed. One dependency. 38 tests plus the race detector. The
           manual is the README, the site is generated from it, and the Rust
           source is one link away.
         </p>
@@ -424,7 +444,7 @@
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.0 · 2026</p>
   </footer>
 </body>
 </html>
