@@ -106,9 +106,11 @@ The Rust implementation is not in this repository. It lives in
 <ul>
 <li><strong>Source:</strong> <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>crates/iron/src/auth/</code></a></li>
 <li><strong>Manual:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH.md" target="_blank" rel="noreferrer"><code>AUTH.md</code></a></li>
+<li><strong>Rust vs Go:</strong> <a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">the comparison</a></li>
+<li><strong>Demo:</strong> <a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-demo" target="_blank" rel="noreferrer">run the Rust auth demo</a></li>
 <li><strong>Google setup:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md" target="_blank" rel="noreferrer"><code>AUTH_GOOGLE_SETUP.md</code></a></li>
 <li><strong>Tests:</strong> 45 auth tests with the <code>oauth</code> feature</li>
-<li><strong>Size:</strong> 13 modules, about 6,426 lines</li>
+<li><strong>Size:</strong> 13 modules and the test file, 6,534 lines</li>
 </ul>
 <h2 id="why-it-is-not-a-separate-repository">Why it is not a separate repository</h2>
 <p>The Rust module is part of iron on purpose. It uses iron&#39;s typed ORM adapter,
@@ -131,22 +133,22 @@ module.</p>
 <tbody><tr>
 <td><code>service.rs</code></td>
 <td>register, sign in, reset, confirm, lockout, magic links</td>
-<td>988</td>
+<td>1,014</td>
 </tr>
 <tr>
 <td><code>http.rs</code></td>
 <td>routes, CSRF, cookies, JSON and HTML replies</td>
-<td>1,305</td>
+<td>1,304</td>
 </tr>
 <tr>
 <td><code>totp.rs</code></td>
 <td>authenticator secrets, challenges and recovery codes</td>
-<td>617</td>
+<td>633</td>
 </tr>
 <tr>
 <td><code>page.rs</code></td>
 <td>self-contained HTML pages</td>
-<td>443</td>
+<td>444</td>
 </tr>
 <tr>
 <td><code>oauth.rs</code></td>
@@ -191,12 +193,12 @@ module.</p>
 <tr>
 <td><code>migration.rs</code></td>
 <td>the <code>auth_tokens</code> and <code>auth_totp</code> tables</td>
-<td>69</td>
+<td>68</td>
 </tr>
 <tr>
 <td><code>tests.rs</code></td>
 <td>the Rust suite</td>
-<td>1,578</td>
+<td>1,643</td>
 </tr>
 </tbody></table></div>
 <p>The Go package is smaller because it leaves persistence, mail delivery and the

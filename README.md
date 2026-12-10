@@ -10,6 +10,11 @@ by default. The package depends on `net/http`, the standard library and
 `golang.org/x/crypto/argon2`; it does not import a web framework, an ORM or a
 template engine.
 
+The Rust original lives in [`iron::auth`](https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/).
+The two implementations share a route and security contract, not a database or
+source code. Read the [Rust vs Go comparison](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports)
+before choosing or moving between them.
+
 - **Version:** v0.2.2
 - **Go:** 1.23 or newer
 - **Tests:** 39, all passing (`go test ./...`); `go test -race ./...` passes
@@ -492,6 +497,7 @@ client including a stalled session, and the queued mailer. They use `httptest` a
   the Rust implementation.
 - [`BLOG.md`](BLOG.md) — a blog post on why the port exists and what it costs.
 - [`RUST.md`](RUST.md) — the Rust implementation this port came from.
+- [Rust vs Go](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports) — the full comparison.
 
 ## Scope for this release
 

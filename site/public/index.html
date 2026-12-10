@@ -242,8 +242,8 @@
           <p>
             The Go package is a second translation. The Rust implementation lives
             in the <a href="https://github.com/Bindles/iron">iron</a> framework at
-            <code>crates/iron/src/auth</code>: 13 modules, about 6,426 lines and
-            44 tests.
+            <code>crates/iron/src/auth</code>: 13 modules, 6,534 lines and
+            45 auth tests with the <code>oauth</code> feature.
           </p>
           <p>
             It depends on iron's typed ORM, session store, axum router and
@@ -260,6 +260,7 @@
           <div class="rust-actions">
             <a class="btn btn-small" href="https://github.com/Bindles/iron/blob/main/AUTH.md">Read AUTH.md</a>
             <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/">Browse the module</a>
+            <a class="btn btn-small btn-ghost" href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports">Rust vs Go, in detail</a>
             <a class="btn btn-small btn-ghost" href="/docs/rust">The port, explained</a>
           </div>
         </div>
@@ -272,7 +273,7 @@
             <tr><td>http.rs + page.rs</td><td>http.go</td><td>routes, CSRF, JSON, HTML, cookies</td></tr>
             <tr><td>config.rs</td><td>types.go</td><td>policy and defaults</td></tr>
             <tr><td>oauth.rs</td><td>oauth.go</td><td>Google code flow and PKCE</td></tr>
-            <tr><td>tests.rs (36)</td><td>auth_test.go (30)</td><td>the suite</td></tr>
+            <tr><td>tests.rs (45)</td><td>auth_test.go (39)</td><td>the suite</td></tr>
           </tbody>
         </table>
       </div>

@@ -124,7 +124,8 @@ standard library and <code>golang.org/x/crypto/argon2</code>. That is the whole 
 list.</p>
 <p>The default configuration is password auth with no provider dependency. Set
 <code>Config.Google</code> and two OAuth routes appear. Leave it nil and they do not
-exist. There is no admin UI, no provider table and no background mail queue.</p>
+exist. There is no admin UI, no provider table and no durable background mail
+queue; a bounded in-memory queue is included for a single process.</p>
 <h2 id="the-parts-worth-keeping">The parts worth keeping</h2>
 <p>A port is only useful if it keeps the decisions that made the original safe.</p>
 <p>Passwords use Argon2id with a fresh salt. An unknown email still verifies a

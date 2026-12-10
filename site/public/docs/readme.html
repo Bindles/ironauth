@@ -121,6 +121,10 @@ authentication, and SMTP or queued mail. Optional Google one-click auth is off
 by default. The package depends on <code>net/http</code>, the standard library and
 <code>golang.org/x/crypto/argon2</code>; it does not import a web framework, an ORM or a
 template engine.</p>
+<p>The Rust original lives in <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>iron::auth</code></a>.
+The two implementations share a route and security contract, not a database or
+source code. Read the <a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">Rust vs Go comparison</a>
+before choosing or moving between them.</p>
 <ul>
 <li><strong>Version:</strong> v0.2.2</li>
 <li><strong>Go:</strong> 1.23 or newer</li>
@@ -745,6 +749,7 @@ guides.</li>
 the Rust implementation.</li>
 <li><a href="/docs/blog"><code>BLOG.md</code></a> — a blog post on why the port exists and what it costs.</li>
 <li><a href="/docs/rust"><code>RUST.md</code></a> — the Rust implementation this port came from.</li>
+<li><a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">Rust vs Go</a> — the full comparison.</li>
 </ul>
 <h2 id="scope-for-this-release">Scope for this release</h2>
 <p>This release covers the common Devise surface for one application:

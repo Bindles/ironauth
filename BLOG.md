@@ -28,7 +28,8 @@ list.
 
 The default configuration is password auth with no provider dependency. Set
 `Config.Google` and two OAuth routes appear. Leave it nil and they do not
-exist. There is no admin UI, no provider table and no background mail queue.
+exist. There is no admin UI, no provider table and no durable background mail
+queue; a bounded in-memory queue is included for a single process.
 
 ## The parts worth keeping
 
