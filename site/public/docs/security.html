@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.2.1</small>
+            <small>v0.2.2</small>
           </a>
           <a href="/docs/security" aria-current="page" class="is-active">
             <span>Security</span>
@@ -102,7 +102,7 @@
         <p class="doc-kicker">Documentation · Security policy</p>
 <h1 id="security-policy">Security policy</h1>
 <h2 id="supported-versions">Supported versions</h2>
-<p><code>v0.1.x</code> is the current line. Security fixes land on <code>main</code> and in a new patch
+<p><code>v0.2.x</code> is the current line. Security fixes land on <code>main</code> and in a new patch
 release.</p>
 <h2 id="report-a-vulnerability">Report a vulnerability</h2>
 <p>Do not open a public issue for a security problem. Use GitHub&#39;s private
@@ -121,8 +121,11 @@ public disclosure.</p>
 confirmation, unlock, magic links, remember-me, lockout and throttling.</li>
 <li>The <code>net/http</code> handler: routing, CSRF, cookies, JSON parsing, headers and
 session handling.</li>
+<li>TOTP enrollment, the second-factor challenge, recovery codes, and the
+account email, password and Google-link changes.</li>
 <li>The Google authorization-code flow and account-linking rules.</li>
-<li>The in-memory store and mailer when used as shipped.</li>
+<li>The in-memory store, the SMTP client and the queued mailer when used as
+shipped.</li>
 </ul>
 <h2 id="out-of-scope">Out of scope</h2>
 <ul>
@@ -137,8 +140,8 @@ throttling limits.</li>
 </ul>
 <h2 id="security-model">Security model</h2>
 <p>The <a href="/docs/readme#security-model">manual</a> describes the password hashing, session
-rotation, token storage, CSRF rules, Google linking rules and headers. Read it
-before you deploy. The two settings most often wrong in production are:</p>
+rotation, token storage, CSRF rules, Google linking rules, TOTP rules, remember
+cookies and headers. Read it before you deploy. The two settings most often wrong in production are:</p>
 <ul>
 <li><code>BaseURL</code> must be the public <code>https://</code> origin.</li>
 <li><code>SecureCookies</code> should be true, and the session store should have a positive
@@ -166,7 +169,7 @@ tests and one-process prototypes. They are not durable.</p>
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
   </footer>
 </body>
 </html>

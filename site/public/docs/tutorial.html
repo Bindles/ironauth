@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.2.1</small>
+            <small>v0.2.2</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -121,7 +121,7 @@ for tests; the <a href="/docs/guides">guides</a> show the production seams.</p>
 <pre><code class="language-bash">mkdir notes
 cd notes
 go mod init notes
-go get github.com/Bindles/ironauth/auth@v0.2.1
+go get github.com/Bindles/ironauth/auth@v0.2.2
 </code></pre>
 <p>The last command adds the module to <code>go.mod</code> and <code>go.sum</code>. The package is
 <code>github.com/Bindles/ironauth/auth</code>.</p>
@@ -269,8 +269,8 @@ secret and an <code>otpauth://</code> link.</li>
 <code>/auth/totp</code> and asks for a code before it starts the session.</li>
 </ol>
 <p>Magic links and Google sign-in stop at the same page while TOTP is on. A
-remembered browser can still resume without a new code; do not enable
-remember-me if that is too weak for your application.</p>
+remembered browser cannot skip the code: the package refuses the remember
+cookie, revokes it, and asks you to sign in again and pass the challenge.</p>
 <h2 id="6-call-the-json-api">6. Call the JSON API</h2>
 <p>The same routes answer JSON. A mutation needs a session cookie and its CSRF
 token:</p>
@@ -359,7 +359,7 @@ decisions behind it.</li>
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
   </footer>
 </body>
 </html>

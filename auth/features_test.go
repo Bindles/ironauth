@@ -158,6 +158,41 @@ func TestTOTPChallengeCoversPasswordMagicAndGoogle(t *testing.T) {
 		t.Fatalf("used recovery code: %s %s", resp.Status, body(t, resp))
 	}
 	resp.Body.Close()
+
+	// Two concurrent consumers must not both spend the same recovery code.
+	consumer, ok := e.auth.store.(TOTPRecoveryConsumer)
+	if !ok {
+		t.Fatal("the memory store does not consume recovery codes atomically")
+	}
+	u, err := e.auth.store.UserByEmail(context.Background(), "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := hashRecoveryCode(recoveryCodes[1])
+	start := make(chan struct{})
+	results := make(chan bool, 2)
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-start
+			used, err := consumer.ConsumeTOTPRecoveryCode(context.Background(), u.ID, digest)
+			results <- used
+			errs <- err
+		}()
+	}
+	close(start)
+	used := 0
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+		if <-results {
+			used++
+		}
+	}
+	if used != 1 {
+		t.Fatalf("%d concurrent consumers spent one recovery code, want 1", used)
+	}
 }
 
 func TestPasswordResetStillRequiresTOTP(t *testing.T) {
@@ -438,6 +473,36 @@ func TestSMTPMailerDelivers(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("SMTP server did not receive a message")
+	}
+
+	// A relay that accepts the connection and then stalls must not hold the
+	// caller past the session deadline.
+	stalled, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stalled.Close()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		conn, err := stalled.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		<-done
+	}()
+	stallPort := stalled.Addr().(*net.TCPAddr).Port
+	stalledMailer := &SMTPMailer{Config: SMTPConfig{
+		Host: "127.0.0.1", Port: stallPort, From: "Notes <notes@example.com>", Timeout: 100 * time.Millisecond,
+	}}
+	start := time.Now()
+	err = stalledMailer.Deliver(context.Background(), Email{To: "ada@example.com", Subject: "Hello"})
+	if err == nil {
+		t.Fatal("stalled SMTP relay was accepted")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("stalled SMTP relay held the caller for %s", elapsed)
 	}
 }
 

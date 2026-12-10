@@ -533,8 +533,9 @@ func (a *Auth) Resume(ctx context.Context, raw string, sess *Session) (*PublicUs
 	}
 	// A remember cookie is a single factor. When TOTP is on, send the browser
 	// back through the password and challenge instead of resuming straight in.
+	// Revoke the account's remembered browsers so no older cookie can retry.
 	if !u.TOTPEnabledAt.IsZero() {
-		_ = a.store.DeleteToken(ctx, digestToken(raw))
+		_ = a.store.DeleteTokens(ctx, u.ID, PurposeRemember)
 		return nil, nil
 	}
 	a.startSession(u, sess)

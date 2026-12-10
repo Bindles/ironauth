@@ -4,6 +4,22 @@ All notable changes to `ironauth` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.2.2 — 2026-12-10
+
+Polish patch. No API additions.
+
+- Rejecting a remember cookie on a TOTP-enabled account now revokes every
+  remember token for that account, not only the cookie that was presented.
+- `MemoryStore.ConsumeTOTPRecoveryCode` removes a recovery-code digest under
+  the store lock, so concurrent requests cannot spend one code twice. Custom
+  stores can implement the optional `TOTPRecoveryConsumer` interface.
+- An SMTP delivery now has a deadline for the whole session, not only the
+  dial. A relay that accepts the connection and then stalls cannot hold the
+  caller forever.
+- The manual, tutorial and production guide no longer say that a remembered
+  browser can skip TOTP. They describe the v0.2.1 rule correctly.
+- 39 tests.
+
 ## v0.2.1 — 2026-12-10
 
 Security patch for two-factor remember cookies.

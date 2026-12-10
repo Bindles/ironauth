@@ -360,13 +360,16 @@ The shared `auth_tokens` table replaces Devise's per-purpose columns
 (`reset_password_token`, `confirmation_token`, `unlock_token`): one table hashes
 every token, records its purpose and expiry, and deletes it on use. TOTP uses
 columns on the user row because it has one active secret. Recovery codes are
-hashed and stored as a newline-separated list.
+hashed and stored as a newline-separated list. A store that implements
+`TOTPRecoveryConsumer` removes one digest atomically; `MemoryStore` does.
 
 ## Security checklist
 
 - Serve auth over HTTPS. `SecureCookies` only marks cookies; it does not
   provide TLS.
 - Use a durable store with the unique indexes and the atomic `ConsumeToken`.
+  Implement `TOTPRecoveryConsumer` with the same atomicity if recovery codes
+  are enabled and more than one process serves the account.
 - Set `BaseURL` to the public origin. A localhost base URL mails broken links.
 - Use a real mailer, and keep message bodies out of logs.
 - Put a rate limit in front of `/auth/login`, `/auth/password/forgot`,
@@ -383,6 +386,7 @@ hashed and stored as a newline-separated list.
   inbox.
 - Require TOTP for privileged accounts, and store the TOTP secret as carefully
   as the password hash. A database copy can generate valid codes.
-- Decide whether a remembered browser may skip the second factor. This release
-  allows it. If it should not, do not issue remember tokens for TOTP accounts.
+- A remembered browser cannot skip TOTP. `Resume` refuses a TOTP-enabled
+  account and revokes its remember tokens, so the browser must sign in and pass
+  the challenge again. Confirming TOTP also revokes earlier remember tokens.
 - Keep the package and `golang.org/x/crypto` current.

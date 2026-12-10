@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.2.1</small>
+            <small>v0.2.2</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -447,12 +447,15 @@ the boundary to a real provider and why tests use the memory mailer.</p>
 (<code>reset_password_token</code>, <code>confirmation_token</code>, <code>unlock_token</code>): one table hashes
 every token, records its purpose and expiry, and deletes it on use. TOTP uses
 columns on the user row because it has one active secret. Recovery codes are
-hashed and stored as a newline-separated list.</p>
+hashed and stored as a newline-separated list. A store that implements
+<code>TOTPRecoveryConsumer</code> removes one digest atomically; <code>MemoryStore</code> does.</p>
 <h2 id="security-checklist">Security checklist</h2>
 <ul>
 <li>Serve auth over HTTPS. <code>SecureCookies</code> only marks cookies; it does not
 provide TLS.</li>
-<li>Use a durable store with the unique indexes and the atomic <code>ConsumeToken</code>.</li>
+<li>Use a durable store with the unique indexes and the atomic <code>ConsumeToken</code>.
+Implement <code>TOTPRecoveryConsumer</code> with the same atomicity if recovery codes
+are enabled and more than one process serves the account.</li>
 <li>Set <code>BaseURL</code> to the public origin. A localhost base URL mails broken links.</li>
 <li>Use a real mailer, and keep message bodies out of logs.</li>
 <li>Put a rate limit in front of <code>/auth/login</code>, <code>/auth/password/forgot</code>,
@@ -469,8 +472,9 @@ single-use, expiring and hashed at rest, but they are still credentials in an
 inbox.</li>
 <li>Require TOTP for privileged accounts, and store the TOTP secret as carefully
 as the password hash. A database copy can generate valid codes.</li>
-<li>Decide whether a remembered browser may skip the second factor. This release
-allows it. If it should not, do not issue remember tokens for TOTP accounts.</li>
+<li>A remembered browser cannot skip TOTP. <code>Resume</code> refuses a TOTP-enabled
+account and revokes its remember tokens, so the browser must sign in and pass
+the challenge again. Confirming TOTP also revokes earlier remember tokens.</li>
 <li>Keep the package and <code>golang.org/x/crypto</code> current.</li>
 </ul>
 
@@ -493,7 +497,7 @@ allows it. If it should not, do not issue remember tokens for TOTP accounts.</li
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
   </footer>
 </body>
 </html>

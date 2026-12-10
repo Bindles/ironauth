@@ -10,7 +10,7 @@ by default. The package depends on `net/http`, the standard library and
 `golang.org/x/crypto/argon2`; it does not import a web framework, an ORM or a
 template engine.
 
-- **Version:** v0.2.1
+- **Version:** v0.2.2
 - **Go:** 1.23 or newer
 - **Tests:** 39, all passing (`go test ./...`); `go test -race ./...` passes
 - **License:** MIT
@@ -20,12 +20,12 @@ template engine.
 In another Go project:
 
 ```bash
-go get github.com/Bindles/ironauth/auth@v0.2.1
+go get github.com/Bindles/ironauth/auth@v0.2.2
 ```
 
 The repository is public. The module path is
 `github.com/Bindles/ironauth`; the package is
-`github.com/Bindles/ironauth/auth`. The tag is `v0.2.1`.
+`github.com/Bindles/ironauth/auth`. The tag is `v0.2.2`.
 
 To work from a checkout:
 
@@ -119,7 +119,8 @@ when the client sends `Accept: application/json`, or sends a JSON body with
 The handler:
 
 - loads the session and the current user on every request;
-- resumes a remembered browser from its hashed remember token;
+- resumes a remembered browser from its hashed remember token, unless TOTP
+  is on; then the browser must sign in and pass the challenge;
 - verifies CSRF on every state-changing route;
 - commits the session and remember cookie after the action;
 - sets `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
@@ -310,6 +311,11 @@ The contract matters as much as the method names:
 - `ConsumeToken` must atomically look up and delete, so a reset link cannot be
   replayed by two concurrent requests. Return `ErrNotFound` for an unknown
   digest or a digest issued for another purpose.
+- `ConsumeTOTPRecoveryCode` is an optional extension. When a store implements
+  it, it must atomically remove one SHA-256 digest from the account's recovery
+  codes and report whether it was present. `MemoryStore` does. A store used by
+  more than one process should implement it; without it, the service falls back
+  to a read-then-write, and two concurrent requests can spend one code.
 - `UserByOAuthSubject` finds a linked provider identity by its stable subject,
   not the address the provider currently reports.
 - `CreateUser` and `UpdateUser` must reject a duplicate normalized email and a
@@ -336,11 +342,12 @@ defer queue.Close()
 cfg.Mailer = queue
 ```
 
-A delivery failure is not an account-existence signal: the service
-deliberately discards the error and answers the same way. `QueueMailer` keeps
-the last failure in `LastError`, and an application should log it. `Close`
-drains the queue and waits for the worker; call it during shutdown. Do not use
-the in-memory queue as a durable job store.
+`SMTPConfig.Timeout` bounds the dial and the whole SMTP session; it defaults
+to 15 seconds. A delivery failure is not an account-existence signal: the
+service deliberately discards the error and answers the same way.
+`QueueMailer` keeps the last failure in `LastError`, and an application should
+log it. `Close` drains the queue and waits for the worker; call it during
+shutdown. Do not use the in-memory queue as a durable job store.
 
 ## Sessions and CSRF
 
@@ -419,10 +426,11 @@ all stop at `{PathPrefix}/totp` while the factor is on; no authenticated
 session exists until `SignInTOTP` succeeds. `SignInAfterReset` also stops at
 the second factor instead of starting a session.
 
-A remembered browser resumes from its remember token without a new code, the
-same way it resumes without a new password. If that is too weak for your
-threat model, do not issue remember tokens for accounts with TOTP enabled, or
-shorten `RememberFor`.
+A remember cookie is one factor. It never replaces TOTP. When TOTP is on,
+`Resume` refuses the cookie and revokes the account's remember tokens, so the
+browser must sign in again and pass the challenge. Confirming TOTP also
+revokes tokens issued before enrollment. Shorten `RememberFor` if remembered
+sessions are too long for your threat model.
 
 The secret is stored in the user row so a custom `Store` can persist it. Treat
 the store as sensitive: a database copy contains the TOTP seeds.
@@ -436,8 +444,9 @@ the store as sensitive: a database copy contains the TOTP seeds.
   Comparison is constant-time.
 - One-time tokens are random, expiring, single-use and stored as SHA-256
   digests. Remember tokens are hashed, reusable until expiry, and revoked by
-  sign-out, password reset and lockout. Issuing a new remember token revokes
-  the account's previous one, so only the most recent device stays remembered.
+  sign-out, password reset, lockout, TOTP enrollment and a TOTP-refused resume.
+  Issuing a new remember token revokes the account's previous one, so only the
+  most recent device stays remembered.
 - Generic credential errors, dummy-hash verification for unknown emails, and
   generic reset/confirmation/unlock/magic responses. Google's stable subject is
   the identity; an anonymous Google callback never adopts a password account
@@ -451,9 +460,10 @@ the store as sensitive: a database copy contains the TOTP seeds.
 - IP tracking uses `X-Forwarded-For`, `X-Real-IP` or the socket peer. Only trust
   forwarding headers behind a proxy that overwrites them.
 - TOTP secrets are stored as text in the user row; recovery codes are stored
-  as SHA-256 digests and are removed when used. A second factor is required
-  after password, magic-link and Google sign-in, and after a password reset
-  that would otherwise start a session.
+  as SHA-256 digests and are removed when used. `MemoryStore` removes a digest
+  under its lock, so one code cannot be spent twice. A second factor is
+  required after password, magic-link and Google sign-in, and after a password
+  reset that would otherwise start a session.
 - The password hash, OAuth subject, TOTP secret, recovery digests and session
   version are not in the JSON user view.
 
@@ -470,8 +480,8 @@ enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
 session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, the memory store, the HTTP surface, session regeneration, the Google
 link rules, account email and password changes, TOTP on every sign-in path,
-recovery codes, the TOTP algorithm vector, the SMTP client and the queued
-mailer. They use `httptest` and a cookie jar, not mocks of the HTTP layer.
+recovery codes including concurrent use, the TOTP algorithm vector, the SMTP
+client including a stalled session, and the queued mailer. They use `httptest` and a cookie jar, not mocks of the HTTP layer.
 
 ## Documentation
 

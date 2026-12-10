@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-`v0.1.x` is the current line. Security fixes land on `main` and in a new patch
+`v0.2.x` is the current line. Security fixes land on `main` and in a new patch
 release.
 
 ## Report a vulnerability
@@ -27,8 +27,11 @@ public disclosure.
   confirmation, unlock, magic links, remember-me, lockout and throttling.
 - The `net/http` handler: routing, CSRF, cookies, JSON parsing, headers and
   session handling.
+- TOTP enrollment, the second-factor challenge, recovery codes, and the
+  account email, password and Google-link changes.
 - The Google authorization-code flow and account-linking rules.
-- The in-memory store and mailer when used as shipped.
+- The in-memory store, the SMTP client and the queued mailer when used as
+  shipped.
 
 ## Out of scope
 
@@ -44,8 +47,8 @@ public disclosure.
 ## Security model
 
 The [manual](README.md#security-model) describes the password hashing, session
-rotation, token storage, CSRF rules, Google linking rules and headers. Read it
-before you deploy. The two settings most often wrong in production are:
+rotation, token storage, CSRF rules, Google linking rules, TOTP rules, remember
+cookies and headers. Read it before you deploy. The two settings most often wrong in production are:
 
 - `BaseURL` must be the public `https://` origin.
 - `SecureCookies` should be true, and the session store should have a positive

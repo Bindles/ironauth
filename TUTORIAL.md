@@ -19,7 +19,7 @@ for tests; the [guides](GUIDES.md) show the production seams.
 mkdir notes
 cd notes
 go mod init notes
-go get github.com/Bindles/ironauth/auth@v0.2.1
+go get github.com/Bindles/ironauth/auth@v0.2.2
 ```
 
 The last command adds the module to `go.mod` and `go.sum`. The package is
@@ -179,8 +179,8 @@ sent. That is deliberate: the response must not reveal which addresses exist.
    `/auth/totp` and asks for a code before it starts the session.
 
 Magic links and Google sign-in stop at the same page while TOTP is on. A
-remembered browser can still resume without a new code; do not enable
-remember-me if that is too weak for your application.
+remembered browser cannot skip the code: the package refuses the remember
+cookie, revokes it, and asks you to sign in again and pass the challenge.
 
 ## 6. Call the JSON API
 

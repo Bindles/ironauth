@@ -222,6 +222,15 @@ type Store interface {
 	DeleteTokens(context.Context, int64, string) error
 }
 
+// TOTPRecoveryConsumer is an optional Store extension. ConsumeTOTPRecoveryCode
+// atomically removes one SHA-256 recovery-code digest from the account and
+// reports whether it was present. MemoryStore implements it. A Store that can
+// serve concurrent requests should implement it too; without it, recovery-code
+// use falls back to a read-then-write and two requests can spend one code.
+type TOTPRecoveryConsumer interface {
+	ConsumeTOTPRecoveryCode(context.Context, int64, string) (bool, error)
+}
+
 // MemoryStore is a concurrency-safe in-memory Store for tests, examples and
 // prototypes. Production applications should provide a durable adapter.
 type MemoryStore struct {
@@ -363,6 +372,33 @@ func (s *MemoryStore) UpdateUserFields(_ context.Context, id int64, fields map[s
 	}
 	s.byMail[u.Email] = id
 	return nil
+}
+
+// ConsumeTOTPRecoveryCode removes one digest under the store lock, so two
+// concurrent attempts with the same recovery code cannot both succeed.
+func (s *MemoryStore) ConsumeTOTPRecoveryCode(_ context.Context, id int64, digest string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[id]
+	if !ok {
+		return false, ErrNotFound
+	}
+	hashes := recoveryHashes(u.TOTPRecoveryHashes)
+	remaining := make([]string, 0, len(hashes))
+	matched := false
+	for _, hash := range hashes {
+		if !matched && subtle.ConstantTimeCompare([]byte(hash), []byte(digest)) == 1 {
+			matched = true
+			continue
+		}
+		remaining = append(remaining, hash)
+	}
+	if !matched {
+		return false, nil
+	}
+	u.TOTPRecoveryHashes = strings.Join(remaining, "\n")
+	u.UpdatedAt = time.Now().UTC()
+	return true, nil
 }
 
 func (s *MemoryStore) oauthSubjectTaken(provider, subject string, exceptID int64) bool {

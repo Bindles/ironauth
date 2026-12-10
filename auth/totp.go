@@ -203,10 +203,11 @@ func (a *Auth) SignInTOTP(ctx context.Context, code, ip string, sess *Session) (
 		a.clearTOTPChallenge(sess)
 		return signIn, nil
 	}
-	if remaining, ok := consumeRecoveryCode(u.TOTPRecoveryHashes, code); ok {
-		if err := a.store.UpdateUserFields(ctx, u.ID, map[string]any{"totp_recovery_hashes": remaining}); err != nil {
-			return nil, internalError(err)
-		}
+	used, err := a.consumeTOTPRecovery(ctx, u, code)
+	if err != nil {
+		return nil, err
+	}
+	if used {
 		signIn, err := a.completeSignIn(ctx, u, remember, ip, sess)
 		if err != nil {
 			return nil, err
@@ -291,7 +292,9 @@ func (a *Auth) ConfirmTOTP(ctx context.Context, userID int64, code string) ([]st
 		return nil, internalError(err)
 	}
 	// A browser remembered before enrollment must not skip the new factor.
-	_ = a.store.DeleteTokens(ctx, u.ID, PurposeRemember)
+	if err := a.store.DeleteTokens(ctx, u.ID, PurposeRemember); err != nil {
+		return nil, internalError(err)
+	}
 	return codes, nil
 }
 
@@ -305,14 +308,19 @@ func (a *Auth) DisableTOTP(ctx context.Context, userID int64, code string) error
 	if u.TOTPEnabledAt.IsZero() {
 		return &Error{Status: 409, Message: "Two-factor authentication is not on."}
 	}
-	remaining, ok := a.verifyOrConsumeRecovery(u, code)
-	if !ok {
-		return fieldError("code", "is not valid")
+	if !a.verifyTOTP(u.TOTPSecret, code, a.now()) {
+		used, err := a.consumeTOTPRecovery(ctx, u, code)
+		if err != nil {
+			return err
+		}
+		if !used {
+			return fieldError("code", "is not valid")
+		}
 	}
 	if err := a.store.UpdateUserFields(ctx, u.ID, map[string]any{
 		"totp_secret":          "",
 		"totp_enabled_at":      time.Time{},
-		"totp_recovery_hashes": remaining,
+		"totp_recovery_hashes": "",
 	}); err != nil {
 		return internalError(err)
 	}
@@ -329,8 +337,14 @@ func (a *Auth) RegenerateTOTPRecoveryCodes(ctx context.Context, userID int64, co
 	if u.TOTPEnabledAt.IsZero() {
 		return nil, &Error{Status: 409, Message: "Two-factor authentication is not on."}
 	}
-	if _, ok := a.verifyOrConsumeRecovery(u, code); !ok {
-		return nil, fieldError("code", "is not valid")
+	if !a.verifyTOTP(u.TOTPSecret, code, a.now()) {
+		used, err := a.consumeTOTPRecovery(ctx, u, code)
+		if err != nil {
+			return nil, err
+		}
+		if !used {
+			return nil, fieldError("code", "is not valid")
+		}
 	}
 	codes, hashes, err := generateRecoveryCodes(a.cfg.TOTP.RecoveryCodes)
 	if err != nil {
@@ -342,11 +356,31 @@ func (a *Auth) RegenerateTOTPRecoveryCodes(ctx context.Context, userID int64, co
 	return codes, nil
 }
 
-func (a *Auth) verifyOrConsumeRecovery(u *User, code string) (string, bool) {
-	if a.verifyTOTP(u.TOTPSecret, code, a.now()) {
-		return u.TOTPRecoveryHashes, true
+// consumeTOTPRecovery removes one recovery code. A Store that implements
+// TOTPRecoveryConsumer gets an atomic compare-and-remove; other stores use the
+// read-then-write fallback and must be single-writer for this operation.
+func (a *Auth) consumeTOTPRecovery(ctx context.Context, u *User, code string) (bool, error) {
+	if store, ok := a.store.(TOTPRecoveryConsumer); ok {
+		used, err := store.ConsumeTOTPRecoveryCode(ctx, u.ID, hashRecoveryCode(code))
+		if err != nil {
+			return false, internalError(err)
+		}
+		if used {
+			if fresh, err := a.store.UserByID(ctx, u.ID); err == nil {
+				*u = *fresh
+			}
+		}
+		return used, nil
 	}
-	return consumeRecoveryCode(u.TOTPRecoveryHashes, code)
+	remaining, used := consumeRecoveryCode(u.TOTPRecoveryHashes, code)
+	if !used {
+		return false, nil
+	}
+	if err := a.store.UpdateUserFields(ctx, u.ID, map[string]any{"totp_recovery_hashes": remaining}); err != nil {
+		return false, internalError(err)
+	}
+	u.TOTPRecoveryHashes = remaining
+	return true, nil
 }
 
 func recoveryHashes(raw string) []string {

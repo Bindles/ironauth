@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog">
             <span>Changelog</span>
-            <small>v0.2.1</small>
+            <small>v0.2.2</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -111,7 +111,7 @@
       </aside>
 
       <article class="doc-content">
-        <p class="doc-kicker">Documentation · Manual · v0.2.1</p>
+        <p class="doc-kicker">Documentation · Manual · v0.2.2</p>
 <h1 id="ironauth">ironauth</h1>
 <p><strong>A Devise-shaped authentication layer for Go&#39;s <code>net/http</code>.</strong></p>
 <p>Registration, Argon2id passwords, server-side sessions, CSRF, password
@@ -122,18 +122,18 @@ by default. The package depends on <code>net/http</code>, the standard library a
 <code>golang.org/x/crypto/argon2</code>; it does not import a web framework, an ORM or a
 template engine.</p>
 <ul>
-<li><strong>Version:</strong> v0.2.1</li>
+<li><strong>Version:</strong> v0.2.2</li>
 <li><strong>Go:</strong> 1.23 or newer</li>
 <li><strong>Tests:</strong> 39, all passing (<code>go test ./...</code>); <code>go test -race ./...</code> passes</li>
 <li><strong>License:</strong> MIT</li>
 </ul>
 <h2 id="install-it">Install it</h2>
 <p>In another Go project:</p>
-<pre><code class="language-bash">go get github.com/Bindles/ironauth/auth@v0.2.1
+<pre><code class="language-bash">go get github.com/Bindles/ironauth/auth@v0.2.2
 </code></pre>
 <p>The repository is public. The module path is
 <code>github.com/Bindles/ironauth</code>; the package is
-<code>github.com/Bindles/ironauth/auth</code>. The tag is <code>v0.2.1</code>.</p>
+<code>github.com/Bindles/ironauth/auth</code>. The tag is <code>v0.2.2</code>.</p>
 <p>To work from a checkout:</p>
 <pre><code class="language-bash">git clone https://github.com/Bindles/ironauth.git
 cd ironauth
@@ -211,7 +211,8 @@ when the client sends <code>Accept: application/json</code>, or sends a JSON bod
 <p>The handler:</p>
 <ul>
 <li>loads the session and the current user on every request;</li>
-<li>resumes a remembered browser from its hashed remember token;</li>
+<li>resumes a remembered browser from its hashed remember token, unless TOTP
+is on; then the browser must sign in and pass the challenge;</li>
 <li>verifies CSRF on every state-changing route;</li>
 <li>commits the session and remember cookie after the action;</li>
 <li>sets <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>,
@@ -583,6 +584,11 @@ Field names are the snake_case user columns: <code>email</code>, <code>password_
 <li><code>ConsumeToken</code> must atomically look up and delete, so a reset link cannot be
 replayed by two concurrent requests. Return <code>ErrNotFound</code> for an unknown
 digest or a digest issued for another purpose.</li>
+<li><code>ConsumeTOTPRecoveryCode</code> is an optional extension. When a store implements
+it, it must atomically remove one SHA-256 digest from the account&#39;s recovery
+codes and report whether it was present. <code>MemoryStore</code> does. A store used by
+more than one process should implement it; without it, the service falls back
+to a read-then-write, and two concurrent requests can spend one code.</li>
 <li><code>UserByOAuthSubject</code> finds a linked provider identity by its stable subject,
 not the address the provider currently reports.</li>
 <li><code>CreateUser</code> and <code>UpdateUser</code> must reject a duplicate normalized email and a
@@ -605,11 +611,12 @@ queue := auth.NewQueueMailer(smtpMailer, 256)
 defer queue.Close()
 cfg.Mailer = queue
 </code></pre>
-<p>A delivery failure is not an account-existence signal: the service
-deliberately discards the error and answers the same way. <code>QueueMailer</code> keeps
-the last failure in <code>LastError</code>, and an application should log it. <code>Close</code>
-drains the queue and waits for the worker; call it during shutdown. Do not use
-the in-memory queue as a durable job store.</p>
+<p><code>SMTPConfig.Timeout</code> bounds the dial and the whole SMTP session; it defaults
+to 15 seconds. A delivery failure is not an account-existence signal: the
+service deliberately discards the error and answers the same way.
+<code>QueueMailer</code> keeps the last failure in <code>LastError</code>, and an application should
+log it. <code>Close</code> drains the queue and waits for the worker; call it during
+shutdown. Do not use the in-memory queue as a durable job store.</p>
 <h2 id="sessions-and-csrf">Sessions and CSRF</h2>
 <ul>
 <li>Sessions are opaque, server-side and keyed by a random 128-bit id.</li>
@@ -678,10 +685,11 @@ Each recovery code works once. Sign-in with a password, a magic link or Google
 all stop at <code>{PathPrefix}/totp</code> while the factor is on; no authenticated
 session exists until <code>SignInTOTP</code> succeeds. <code>SignInAfterReset</code> also stops at
 the second factor instead of starting a session.</p>
-<p>A remembered browser resumes from its remember token without a new code, the
-same way it resumes without a new password. If that is too weak for your
-threat model, do not issue remember tokens for accounts with TOTP enabled, or
-shorten <code>RememberFor</code>.</p>
+<p>A remember cookie is one factor. It never replaces TOTP. When TOTP is on,
+<code>Resume</code> refuses the cookie and revokes the account&#39;s remember tokens, so the
+browser must sign in again and pass the challenge. Confirming TOTP also
+revokes tokens issued before enrollment. Shorten <code>RememberFor</code> if remembered
+sessions are too long for your threat model.</p>
 <p>The secret is stored in the user row so a custom <code>Store</code> can persist it. Treat
 the store as sensitive: a database copy contains the TOTP seeds.</p>
 <h2 id="security-model">Security model</h2>
@@ -693,8 +701,9 @@ Regeneration retires the old store entry.</li>
 Comparison is constant-time.</li>
 <li>One-time tokens are random, expiring, single-use and stored as SHA-256
 digests. Remember tokens are hashed, reusable until expiry, and revoked by
-sign-out, password reset and lockout. Issuing a new remember token revokes
-the account&#39;s previous one, so only the most recent device stays remembered.</li>
+sign-out, password reset, lockout, TOTP enrollment and a TOTP-refused resume.
+Issuing a new remember token revokes the account&#39;s previous one, so only the
+most recent device stays remembered.</li>
 <li>Generic credential errors, dummy-hash verification for unknown emails, and
 generic reset/confirmation/unlock/magic responses. Google&#39;s stable subject is
 the identity; an anonymous Google callback never adopts a password account
@@ -708,9 +717,10 @@ The throttle map is capped at 4,096 keys and fails closed.</li>
 <li>IP tracking uses <code>X-Forwarded-For</code>, <code>X-Real-IP</code> or the socket peer. Only trust
 forwarding headers behind a proxy that overwrites them.</li>
 <li>TOTP secrets are stored as text in the user row; recovery codes are stored
-as SHA-256 digests and are removed when used. A second factor is required
-after password, magic-link and Google sign-in, and after a password reset
-that would otherwise start a session.</li>
+as SHA-256 digests and are removed when used. <code>MemoryStore</code> removes a digest
+under its lock, so one code cannot be spent twice. A second factor is
+required after password, magic-link and Google sign-in, and after a password
+reset that would otherwise start a session.</li>
 <li>The password hash, OAuth subject, TOTP secret, recovery digests and session
 version are not in the JSON user view.</li>
 </ul>
@@ -724,8 +734,8 @@ enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
 session revocation, confirmation, remember-me, magic links, throttling,
 timeouts, the memory store, the HTTP surface, session regeneration, the Google
 link rules, account email and password changes, TOTP on every sign-in path,
-recovery codes, the TOTP algorithm vector, the SMTP client and the queued
-mailer. They use <code>httptest</code> and a cookie jar, not mocks of the HTTP layer.</p>
+recovery codes including concurrent use, the TOTP algorithm vector, the SMTP
+client including a stalled session, and the queued mailer. They use <code>httptest</code> and a cookie jar, not mocks of the HTTP layer.</p>
 <h2 id="documentation">Documentation</h2>
 <ul>
 <li><a href="/docs/tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>
@@ -776,7 +786,7 @@ deliberately plain; they are a working surface, not a design system.</p>
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
   </footer>
 </body>
 </html>

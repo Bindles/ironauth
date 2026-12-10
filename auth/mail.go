@@ -68,6 +68,16 @@ func (m *SMTPMailer) Deliver(ctx context.Context, e Email) error {
 	if err != nil {
 		return fmt.Errorf("auth: SMTP dial: %w", err)
 	}
+	// Bound every later read and write too, not just the dial. A relay that
+	// accepts the connection and then stalls must not hold the caller forever.
+	deadline := time.Now().Add(timeout)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		deadline = limit
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		_ = conn.Close()
+		return fmt.Errorf("auth: SMTP deadline: %w", err)
+	}
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
 		_ = conn.Close()

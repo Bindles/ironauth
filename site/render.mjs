@@ -47,7 +47,7 @@ const docs = [
     url: "/docs/readme",
     label: "Manual",
     small: "The complete surface",
-    kicker: "Documentation · Manual · v0.2.1",
+    kicker: "Documentation · Manual · v0.2.2",
     title: "The manual",
     description:
       "The complete ironauth manual: install, quick start, service API, routes, config, store and mailer rules, sessions, CSRF, Google auth, account editing, TOTP, the security model and the release scope.",
@@ -130,7 +130,7 @@ const docs = [
     out: "changelog.html",
     url: "/docs/changelog",
     label: "Changelog",
-    small: "v0.2.1",
+    small: "v0.2.2",
     kicker: "Documentation · Changelog",
     title: "Changelog",
     description:
@@ -285,7 +285,7 @@ ${pager.join("\n")}
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
   </footer>
 </body>
 </html>

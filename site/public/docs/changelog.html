@@ -75,7 +75,7 @@
           </a>
           <a href="/docs/changelog" aria-current="page" class="is-active">
             <span>Changelog</span>
-            <small>v0.2.1</small>
+            <small>v0.2.2</small>
           </a>
           <a href="/docs/security">
             <span>Security</span>
@@ -89,6 +89,7 @@
           <details class="doc-toc">
             <summary>On this page</summary>
             <ol>
+              <li><a href="#v022--2026-12-10">v0.2.2 — 2026-12-10</a></li>
               <li><a href="#v021--2026-12-10">v0.2.1 — 2026-12-10</a></li>
               <li><a href="#v020--2026-12-10">v0.2.0 — 2026-12-10</a></li>
               <li><a href="#v011--2026-12-10">v0.1.1 — 2026-12-10</a></li>
@@ -103,6 +104,21 @@
 <p>All notable changes to <code>ironauth</code> are recorded here. The format follows
 <a href="https://keepachangelog.com/en/1.1.0/" target="_blank" rel="noreferrer">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/spec/v2.0.0.html" target="_blank" rel="noreferrer">Semantic Versioning</a>.</p>
+<h2 id="v022--2026-12-10">v0.2.2 — 2026-12-10</h2>
+<p>Polish patch. No API additions.</p>
+<ul>
+<li>Rejecting a remember cookie on a TOTP-enabled account now revokes every
+remember token for that account, not only the cookie that was presented.</li>
+<li><code>MemoryStore.ConsumeTOTPRecoveryCode</code> removes a recovery-code digest under
+the store lock, so concurrent requests cannot spend one code twice. Custom
+stores can implement the optional <code>TOTPRecoveryConsumer</code> interface.</li>
+<li>An SMTP delivery now has a deadline for the whole session, not only the
+dial. A relay that accepts the connection and then stalls cannot hold the
+caller forever.</li>
+<li>The manual, tutorial and production guide no longer say that a remembered
+browser can skip TOTP. They describe the v0.2.1 rule correctly.</li>
+<li>39 tests.</li>
+</ul>
 <h2 id="v021--2026-12-10">v0.2.1 — 2026-12-10</h2>
 <p>Security patch for two-factor remember cookies.</p>
 <ul>
@@ -179,7 +195,7 @@ repository at <code>go/auth</code>. This release moves it to its own module and 
       <span>ironauth</span>
     </div>
     <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
-    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.1 · 2026</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
   </footer>
 </body>
 </html>
