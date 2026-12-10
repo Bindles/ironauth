@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ironauth — Devise's shape for Go's net/http</title>
+  <meta name="description" content="A complete Devise-shaped auth layer for Go: registration, Argon2id, server-side sessions, CSRF, recovery, confirmation, lockout, remember-me, magic links and optional Google. No framework, no ORM.">
+  <meta name="theme-color" content="#0b0f0e">
+  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ironauth">
+  <meta property="og:title" content="ironauth — Devise's shape for Go's net/http">
+  <meta property="og:description" content="Registration, Argon2id, server-side sessions, CSRF, recovery, confirmation, lockout, remember-me, magic links and optional Google. One Go package, no framework.">
+  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="ironauth home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#why">Why</a>
+      <a href="#features">What you get</a>
+      <a href="#rust">Rust port</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="#scope">Scope</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+    <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/ironauth">GitHub</a>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="dot"></span> Devise's shape · Go's net/http · MIT</p>
+        <h1>Devise's shape.<br><em>Go's standard library.</em></h1>
+        <p class="lede">
+          Registration, Argon2id passwords, server-side sessions, CSRF, password
+          recovery, confirmation, lockout, throttling, remember-me, tracking and
+          magic links. Optional Google one-click is off by default.
+        </p>
+        <p class="install"><span>Install</span><code>go get github.com/Bindles/ironauth/auth@v0.1.0</code></p>
+        <div class="actions">
+          <a class="btn" href="/docs/readme">Read the manual</a>
+          <a class="btn btn-ghost" href="https://github.com/Bindles/ironauth">View source</a>
+        </div>
+        <p class="hero-note">30 tests · 1 dependency · no framework, no ORM, no template engine</p>
+      </div>
+
+      <div class="hero-code" aria-label="Minimal Go program">
+        <div class="code-head">
+          <span class="file">main.go</span>
+          <span class="pill">complete</span>
+        </div>
+<pre><code><span class="k">package</span> main
+
+<span class="k">import</span> (
+    <span class="s">"log"</span>
+    <span class="s">"net/http"</span>
+
+    <span class="s">"github.com/Bindles/ironauth/auth"</span>
+)
+
+<span class="k">func</span> <span class="f">main</span>() {
+    cfg := auth.<span class="f">DefaultConfig</span>()
+    cfg.AppName = <span class="s">"notes"</span>
+    cfg.BaseURL = <span class="s">"https://notes.example"</span>
+    cfg.Mailer = auth.<span class="f">NewMemoryMailer</span>()
+
+    a, err := auth.<span class="f">New</span>(cfg)
+    <span class="k">if</span> err != <span class="k">nil</span> {
+        log.<span class="f">Fatal</span>(err)
+    }
+
+    mux := http.<span class="f">NewServeMux</span>()
+    mux.<span class="f">Handle</span>(<span class="s">"/auth"</span>, a.<span class="f">Handler</span>())
+    mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class="f">Handler</span>())
+    log.<span class="f">Fatal</span>(http.<span class="f">ListenAndServe</span>(<span class="s">":3000"</span>, mux))
+}</code></pre>
+        <div class="code-foot">
+          <span class="ok">✓ net/http</span>
+          <span class="ok">✓ Any router</span>
+          <span class="ok">✓ Your database</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics" aria-label="At a glance">
+      <div><strong>30</strong><span>tests, plus race</span></div>
+      <div><strong>1</strong><span>Go dependency</span></div>
+      <div><strong>0</strong><span>framework lock-in</span></div>
+      <div><strong>v0.1.0</strong><span>MIT licensed</span></div>
+    </section>
+
+    <section class="section split" id="why">
+      <div>
+        <p class="kicker">01 — Why it exists</p>
+        <h2>A complete auth surface, without a framework holding the keys.</h2>
+      </div>
+      <div class="prose">
+        <p>
+          Every Go application grows the same five files: a user table, a password
+          hash, a session cookie, a reset flow and a CSRF check. They are not hard
+          to write. They are hard to write <strong>again</strong>, correctly, under
+          deadline, after the first version shipped with a token that never expired.
+        </p>
+        <p>
+          <strong>ironauth is the Devise shape for Go.</strong> It gives you the
+          full surface — registration, confirmation, recovery, remember-me,
+          lockout, tracking and magic links — as one package. Mount
+          <code>a.Handler()</code> under <code>/auth</code>, or call the service
+          from your own handlers.
+        </p>
+        <p>
+          It does not own your router, your database, your templates or your mail
+          provider. Users come from a <code>Store</code>; mail goes through a
+          <code>Mailer</code>; sessions live in a <code>SessionStore</code>. Those
+          are the seams, and they are small.
+        </p>
+        <p class="pull">The secure path is the default path, and the edges are written down.</p>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <p class="kicker">02 — What you get</p>
+      <div class="section-head">
+        <h2>The whole surface. One small API.</h2>
+        <p>Every card below is implemented and exercised by the suite. No mock-up, no generator, no hidden service.</p>
+      </div>
+
+      <div class="grid cards">
+        <article class="card">
+          <span class="num">01</span>
+          <h3>Registration</h3>
+          <p>Email and password validation, duplicate checks and an optional confirmation gate. The first account starts a session unless confirmation is on.</p>
+          <p class="tagline"><code>POST /auth/register</code></p>
+        </article>
+        <article class="card">
+          <span class="num">02</span>
+          <h3>Argon2id passwords</h3>
+          <p>19 MiB, two iterations, a random salt and a PHC string. Unknown addresses verify a dummy hash, so timing does not reveal an account.</p>
+          <p class="tagline"><code>golang.org/x/crypto/argon2</code></p>
+        </article>
+        <article class="card">
+          <span class="num">03</span>
+          <h3>Server-side sessions</h3>
+          <p>Opaque 128-bit ids in an <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie. The id and CSRF token rotate on sign-in and reset.</p>
+          <p class="tagline"><code>a.Sessions().Load(r)</code></p>
+        </article>
+        <article class="card">
+          <span class="num">04</span>
+          <h3>CSRF on every mutation</h3>
+          <p>Form field or <code>X-CSRF-Token</code>, compared in constant time. JSON clients read the token from <code>GET /auth/session</code>.</p>
+          <p class="tagline">403 without a valid token</p>
+        </article>
+        <article class="card">
+          <span class="num">05</span>
+          <h3>Password recovery</h3>
+          <p>Single-use, expiring links stored only as SHA-256 digests. Unknown addresses get the same answer as real ones.</p>
+          <p class="tagline"><code>PurposeReset</code> · 15 minutes</p>
+        </article>
+        <article class="card">
+          <span class="num">06</span>
+          <h3>Confirmation</h3>
+          <p>Optional email confirmation with resend, an expiry window and a grace period for a new account. Google's verified email counts.</p>
+          <p class="tagline"><code>Confirmable</code> · 3 days</p>
+        </article>
+        <article class="card">
+          <span class="num">07</span>
+          <h3>Lockout and throttling</h3>
+          <p>Bad passwords lock the account, bump the session version and revoke remember tokens. Per-email throttling fails closed at capacity.</p>
+          <p class="tagline">Generic errors, no enumeration</p>
+        </article>
+        <article class="card">
+          <span class="num">08</span>
+          <h3>Remember-me</h3>
+          <p>A hashed, expiring token in a separate cookie. Issuing a new one retires the previous device, matching Devise's single remembered device.</p>
+          <p class="tagline">30 days by default</p>
+        </article>
+        <article class="card">
+          <span class="num">09</span>
+          <h3>Magic links</h3>
+          <p>A passwordless sign-in link with the same single-use, expiry and hashing rules as recovery. No extra provider needed.</p>
+          <p class="tagline"><code>requestMagic</code> · 15 minutes</p>
+        </article>
+        <article class="card">
+          <span class="num">10</span>
+          <h3>Optional Google</h3>
+          <p>Authorization code with PKCE. The stable subject is the identity; an anonymous callback never adopts a password account with a matching address.</p>
+          <p class="tagline"><code>Config.Google</code> · nil by default</p>
+        </article>
+        <article class="card">
+          <span class="num">11</span>
+          <h3>JSON and HTML</h3>
+          <p>The same routes answer both. The pages are self-contained strings with no JavaScript and no external assets; the JSON shape is stable and small.</p>
+          <p class="tagline"><code>Accept: application/json</code></p>
+        </article>
+        <article class="card">
+          <span class="num">12</span>
+          <h3>Small seams</h3>
+          <p><code>Store</code>, <code>Mailer</code> and <code>SessionStore</code> are interfaces. A memory store and mailer ship for tests; production plugs in SQL and a provider.</p>
+          <p class="tagline">No ORM, no framework imports</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section split rust" id="rust">
+      <div>
+        <p class="kicker">03 — The Rust port</p>
+        <h2>The first implementation is <code>iron::auth</code>.</h2>
+        <div class="prose">
+          <p>
+            The Go package is a second translation. The Rust implementation lives
+            in the <a href="https://github.com/Bindles/iron">iron</a> framework at
+            <code>crates/iron/src/auth</code>: 12 modules, about 4,735 lines and
+            36 tests.
+          </p>
+          <p>
+            It depends on iron's typed ORM, session store, axum router and
+            template layer, so it stays part of iron instead of becoming a
+            separate crate. The Go port had the opposite starting point: it
+            needed to work without those, so it took <code>Store</code>,
+            <code>Mailer</code> and <code>SessionStore</code> interfaces and a
+            <code>net/http</code> handler.
+          </p>
+          <p>
+            The behaviour is shared. The shape is not. That is why there is one
+            Go module and one Rust framework module, not a generated copy.
+          </p>
+          <div class="rust-actions">
+            <a class="btn btn-small" href="https://github.com/Bindles/iron/blob/main/AUTH.md">Read AUTH.md</a>
+            <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/">Browse the module</a>
+            <a class="btn btn-small btn-ghost" href="/docs/rust">The port, explained</a>
+          </div>
+        </div>
+      </div>
+      <div class="rust-table" aria-label="Rust and Go mapping">
+        <table>
+          <thead><tr><th>Rust</th><th>Go</th><th>Owns</th></tr></thead>
+          <tbody>
+            <tr><td>service.rs</td><td>auth.go</td><td>register, sign in, reset, confirm, lockout, magic</td></tr>
+            <tr><td>http.rs + page.rs</td><td>http.go</td><td>routes, CSRF, JSON, HTML, cookies</td></tr>
+            <tr><td>config.rs</td><td>types.go</td><td>policy and defaults</td></tr>
+            <tr><td>oauth.rs</td><td>oauth.go</td><td>Google code flow and PKCE</td></tr>
+            <tr><td>tests.rs (36)</td><td>auth_test.go (30)</td><td>the suite</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="quickstart">
+      <p class="kicker">04 — Quick start</p>
+      <div class="section-head">
+        <h2>A working auth surface in one file.</h2>
+        <p>The tutorial builds a protected page, a reset flow and a JSON client in about fifteen minutes.</p>
+      </div>
+
+      <div class="quickstart">
+        <div class="code-card">
+          <div class="code-head"><span class="file">main.go</span><span class="pill">net/http</span></div>
+<pre><code><span class="k">package</span> main
+
+<span class="k">import</span> (
+    <span class="s">"log"</span>
+    <span class="s">"net/http"</span>
+
+    <span class="s">"github.com/Bindles/ironauth/auth"</span>
+)
+
+<span class="k">func</span> <span class="f">main</span>() {
+    cfg := auth.<span class="f">DefaultConfig</span>()
+    cfg.AppName = <span class="s">"notes"</span>
+    cfg.BaseURL = <span class="s">"http://localhost:3000"</span>
+    cfg.Mailer = auth.<span class="f">NewMemoryMailer</span>()
+
+    a, err := auth.<span class="f">New</span>(cfg)
+    <span class="k">if</span> err != <span class="k">nil</span> {
+        log.<span class="f">Fatal</span>(err)
+    }
+
+    mux := http.<span class="f">NewServeMux</span>()
+    mux.<span class="f">Handle</span>(<span class="s">"/auth"</span>, a.<span class="f">Handler</span>())
+    mux.<span class="f">Handle</span>(<span class="s">"/auth/"</span>, a.<span class="f">Handler</span>())
+    log.<span class="f">Fatal</span>(http.<span class="f">ListenAndServe</span>(<span class="s">":3000"</span>, mux))
+}</code></pre>
+          <div class="code-foot"><span class="ok">✓ HttpOnly cookies</span><span class="ok">✓ CSRF</span><span class="ok">✓ no JS</span></div>
+        </div>
+
+        <ol>
+          <li><strong>Create a module and add the package.</strong><br><code>go mod init notes</code><br><code>go get github.com/Bindles/ironauth/auth@v0.1.0</code></li>
+          <li><strong>Mount the handler.</strong> Register both <code>/auth</code> and <code>/auth/</code>; the handler owns every route under its prefix.</li>
+          <li><strong>Share the session.</strong> Load it, call <code>CurrentUser</code>, commit it before you write the response. One cookie carries auth state and your own values.</li>
+          <li><strong>Choose production seams.</strong> A durable <code>Store</code>, a real <code>Mailer</code>, a public <code>BaseURL</code> and <code>SecureCookies: true</code>. The guides have a PostgreSQL schema and the concurrency contract.</li>
+          <li><strong>Read the manual.</strong> Every route, config field, error shape and security rule is in <a href="/docs/readme">the README</a>.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="docs">
+      <p class="kicker">05 — Documentation</p>
+      <div class="section-head">
+        <h2>Everything written down.</h2>
+        <p>Start with the tutorial, keep the manual open, and read the creation record when you want the why.</p>
+      </div>
+      <div class="docs-grid">
+        <a class="doc-card" href="/docs/readme">
+          <span class="doc-num">01 / MANUAL</span>
+          <h3>The complete manual</h3>
+          <p>Every route, config field, service method, store rule and security decision.</p>
+          <span class="doc-arrow">Read →</span>
+        </a>
+        <a class="doc-card" href="/docs/tutorial">
+          <span class="doc-num">02 / TUTORIAL</span>
+          <h3>A Go app in 15 minutes</h3>
+          <p>Register, sign in, protect a page, reset a password and call the JSON API.</p>
+          <span class="doc-arrow">Build it →</span>
+        </a>
+        <a class="doc-card" href="/docs/guides">
+          <span class="doc-num">03 / GUIDES</span>
+          <h3>Production seams</h3>
+          <p>A PostgreSQL store, atomic token consumption, mail delivery, proxies and testing.</p>
+          <span class="doc-arrow">Deploy it →</span>
+        </a>
+        <a class="doc-card" href="/docs/rust">
+          <span class="doc-num">04 / RUST</span>
+          <h3>The original port</h3>
+          <p>Where <code>iron::auth</code> lives, what it depends on, and why it stays in iron.</p>
+          <span class="doc-arrow">Find it →</span>
+        </a>
+        <a class="doc-card" href="/docs/porting">
+          <span class="doc-num">05 / CREATION</span>
+          <h3>How the port was made</h3>
+          <p>The module mapping, invariants kept, deliberate differences and test strategy.</p>
+          <span class="doc-arrow">Read the record →</span>
+        </a>
+        <a class="doc-card" href="/docs/blog">
+          <span class="doc-num">06 / BLOG</span>
+          <h3>Devise without Ruby</h3>
+          <p>Why the shape was worth keeping and what this package refuses to do.</p>
+          <span class="doc-arrow">Read the story →</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="section scope" id="scope">
+      <p class="kicker">06 — Scope</p>
+      <div class="section-head">
+        <h2>v1.0 is a boundary, not a TODO.</h2>
+        <p>A complete core with named seams is more useful than a half-built everything. Here is the line.</p>
+      </div>
+      <div class="scope-grid">
+        <div class="scope-col in">
+          <h3>In v1.0</h3>
+          <p>The Devise surface one application needs, end to end.</p>
+          <ul>
+            <li>Registration</li>
+            <li>Argon2id passwords</li>
+            <li>Server-side sessions</li>
+            <li>CSRF</li>
+            <li>Password recovery</li>
+            <li>Confirmation</li>
+            <li>Lockout</li>
+            <li>Throttling</li>
+            <li>Remember-me</li>
+            <li>Sign-in tracking</li>
+            <li>Magic links</li>
+            <li>Optional Google</li>
+            <li>JSON and HTML</li>
+            <li>Store and Mailer seams</li>
+          </ul>
+        </div>
+        <div class="scope-col out">
+          <h3>Deliberately out</h3>
+          <p>Each is a product decision, an application policy or a larger surface than an auth core should own.</p>
+          <ul>
+            <li>WebAuthn / passkeys</li>
+            <li>TOTP</li>
+            <li>Administrator UI</li>
+            <li>Account email editor</li>
+            <li>Provider table</li>
+            <li>SQL adapter</li>
+            <li>Shared session adapter</li>
+            <li>Background mail queue</li>
+            <li>Built-in mail transport</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta">
+      <div>
+        <h2>Read the code.<br>Argue with the rules.</h2>
+        <p>
+          MIT licensed. One dependency. 30 tests plus the race detector. The
+          manual is the README, the site is generated from it, and the Rust
+          source is one link away.
+        </p>
+      </div>
+      <div class="cta-actions">
+        <a class="btn" href="/docs/readme">Read the manual</a>
+        <a class="btn btn-ghost" href="https://github.com/Bindles/ironauth">View on GitHub</a>
+        <p class="cta-note">Source is Markdown; the site is its HTML edition.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </div>
+    <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

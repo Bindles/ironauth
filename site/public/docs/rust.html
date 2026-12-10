@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Rust port — ironauth</title>
+  <meta name="description" content="Where iron::auth lives, the modules it owns, why it stays inside the iron framework and how it maps to the Go package.">
+  <meta name="theme-color" content="#0b0f0e">
+  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/rust">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="ironauth">
+  <meta property="og:title" content="The Rust port — ironauth">
+  <meta property="og:description" content="Where iron::auth lives, the modules it owns, why it stays inside the iron framework and how it maps to the Go package.">
+  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/rust">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="ironauth home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#why">Why</a>
+      <a href="/#features">What you get</a>
+      <a href="/#rust">Rust port</a>
+      <a href="/#quickstart">Quick start</a>
+      <a href="/#scope">Scope</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+    <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/ironauth">GitHub</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>Manual</span>
+            <small>The complete surface</small>
+          </a>
+          <a href="/docs/tutorial">
+            <span>Tutorial</span>
+            <small>A Go app in 15 minutes</small>
+          </a>
+          <a href="/docs/guides">
+            <span>Guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Creation record</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/rust" aria-current="page" class="is-active">
+            <span>Rust port</span>
+            <small>The original</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/google">
+            <span>Google setup</span>
+            <small>Free, optional</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>v0.1.0</small>
+          </a>
+          <a href="/docs/security">
+            <span>Security</span>
+            <small>Report a problem</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#why-it-is-not-a-separate-repository">Why it is not a separate repository</a></li>
+              <li><a href="#the-modules">The modules</a></li>
+              <li><a href="#the-same-rules">The same rules</a></li>
+              <li><a href="#using-the-rust-port">Using the Rust port</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Rust port</p>
+<h1 id="the-rust-port">The Rust port</h1>
+<p>The Go package is a second translation of an auth module that started in Rust.
+The Rust implementation is not in this repository. It lives in
+<a href="https://github.com/Bindles/iron" target="_blank" rel="noreferrer"><code>Bindles/iron</code></a>, inside the framework:</p>
+<ul>
+<li><strong>Source:</strong> <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>crates/iron/src/auth/</code></a></li>
+<li><strong>Manual:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH.md" target="_blank" rel="noreferrer"><code>AUTH.md</code></a></li>
+<li><strong>Google setup:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md" target="_blank" rel="noreferrer"><code>AUTH_GOOGLE_SETUP.md</code></a></li>
+<li><strong>Tests:</strong> 36</li>
+<li><strong>Size:</strong> 12 modules, about 4,735 lines</li>
+</ul>
+<h2 id="why-it-is-not-a-separate-repository">Why it is not a separate repository</h2>
+<p>The Rust module is part of iron on purpose. It uses iron&#39;s typed ORM adapter,
+its session store, its axum router and its template layer. Those are not small
+utility crates; they are the framework. Moving <code>auth</code> out would mean inventing
+a second set of traits and rewriting the service around them.</p>
+<p>The Go port had the opposite starting point. It needed to work without iron, so
+it took interfaces (<code>Store</code>, <code>Mailer</code>, <code>SessionStore</code>) and a <code>net/http</code>
+handler. That is why Go can be a standalone module and Rust stays a framework
+module.</p>
+<h2 id="the-modules">The modules</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Module</th>
+<th>What it owns</th>
+<th>Lines</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>service.rs</code></td>
+<td>register, sign in, reset, confirm, lockout, magic links</td>
+<td>964</td>
+</tr>
+<tr>
+<td><code>http.rs</code></td>
+<td>routes, CSRF, cookies, JSON and HTML replies</td>
+<td>933</td>
+</tr>
+<tr>
+<td><code>oauth.rs</code></td>
+<td>Google authorization code and PKCE</td>
+<td>366</td>
+</tr>
+<tr>
+<td><code>page.rs</code></td>
+<td>self-contained HTML pages</td>
+<td>297</td>
+</tr>
+<tr>
+<td><code>config.rs</code></td>
+<td>policy and defaults</td>
+<td>201</td>
+</tr>
+<tr>
+<td><code>user.rs</code></td>
+<td>account row and public view</td>
+<td>194</td>
+</tr>
+<tr>
+<td><code>error.rs</code></td>
+<td>user-facing failures</td>
+<td>132</td>
+</tr>
+<tr>
+<td><code>mailer.rs</code></td>
+<td>delivery seam and memory mailer</td>
+<td>137</td>
+</tr>
+<tr>
+<td><code>mod.rs</code></td>
+<td>module surface</td>
+<td>84</td>
+</tr>
+<tr>
+<td><code>token.rs</code></td>
+<td>purpose-scoped token values</td>
+<td>67</td>
+</tr>
+<tr>
+<td><code>migration.rs</code></td>
+<td>the <code>auth_tokens</code> table</td>
+<td>49</td>
+</tr>
+<tr>
+<td><code>tests.rs</code></td>
+<td>the Rust suite</td>
+<td>1,311</td>
+</tr>
+</tbody></table></div>
+<p>The Go package is smaller because it leaves persistence, mail delivery and the
+HTTP server to the application. <a href="/docs/porting"><code>PORTING.md</code></a> maps each Rust module
+to its Go file and records the deliberate differences.</p>
+<h2 id="the-same-rules">The same rules</h2>
+<p>The Go port keeps the Rust behaviour that matters:</p>
+<ul>
+<li>Argon2id password hashes with a dummy verification for unknown addresses.</li>
+<li>Opaque server-side sessions; the id and CSRF token rotate on sign-in and
+password reset.</li>
+<li>Hashed, expiring, single-use reset, confirmation, unlock and magic tokens.</li>
+<li>CSRF on every state-changing route, compared in constant time.</li>
+<li>Lockout that increments the session version and revokes remember tokens.</li>
+<li>Generic credential errors and generic recovery responses.</li>
+<li>Google&#39;s stable subject as the identity, not the address it reports.</li>
+<li>One remembered device: a new remember token retires the previous one.</li>
+</ul>
+<p>The Go package changes the shape, not the rules: synchronous methods with
+<code>context.Context</code>, interfaces instead of traits, <code>net/http</code> instead of axum,
+and no Cargo feature for Google (a nil <code>Config.Google</code> removes the routes).</p>
+<h2 id="using-the-rust-port">Using the Rust port</h2>
+<p>Use <code>iron::auth</code> inside an iron application. The manual covers the config,
+routes and service methods:</p>
+<ul>
+<li><a href="https://github.com/Bindles/iron/blob/main/AUTH.md" target="_blank" rel="noreferrer">Read <code>AUTH.md</code></a></li>
+<li><a href="https://github.com/Bindles/iron#authentication" target="_blank" rel="noreferrer">Read the authentication section in the iron README</a></li>
+<li><a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer">Browse the module</a></li>
+</ul>
+<p>The Rust port and the Go port share a design record and a test strategy. They
+are maintained as two implementations of the same auth surface, not as one
+generated from the other.</p>
+
+        <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/RUST.md">Edit this page on GitHub</a></p>
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/porting"><span>Previous</span>Creation record</a>
+<a class="doc-pager-next" href="/docs/blog"><span>Next</span>Blog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </div>
+    <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

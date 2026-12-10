@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Changelog — ironauth</title>
+  <meta name="description" content="The release history of ironauth, starting with the standalone v0.1.0 release.">
+  <meta name="theme-color" content="#0b0f0e">
+  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/changelog">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="ironauth">
+  <meta property="og:title" content="Changelog — ironauth">
+  <meta property="og:description" content="The release history of ironauth, starting with the standalone v0.1.0 release.">
+  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/changelog">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="ironauth home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#why">Why</a>
+      <a href="/#features">What you get</a>
+      <a href="/#rust">Rust port</a>
+      <a href="/#quickstart">Quick start</a>
+      <a href="/#scope">Scope</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+    <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/ironauth">GitHub</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>Manual</span>
+            <small>The complete surface</small>
+          </a>
+          <a href="/docs/tutorial">
+            <span>Tutorial</span>
+            <small>A Go app in 15 minutes</small>
+          </a>
+          <a href="/docs/guides">
+            <span>Guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Creation record</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/rust">
+            <span>Rust port</span>
+            <small>The original</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/google">
+            <span>Google setup</span>
+            <small>Free, optional</small>
+          </a>
+          <a href="/docs/changelog" aria-current="page" class="is-active">
+            <span>Changelog</span>
+            <small>v0.1.0</small>
+          </a>
+          <a href="/docs/security">
+            <span>Security</span>
+            <small>Report a problem</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#v010--2026-12-10">v0.1.0 — 2026-12-10</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Changelog</p>
+<h1 id="changelog">Changelog</h1>
+<p>All notable changes to <code>ironauth</code> are recorded here. The format follows
+<a href="https://keepachangelog.com/en/1.1.0/" target="_blank" rel="noreferrer">Keep a Changelog</a>, and the project uses
+<a href="https://semver.org/spec/v2.0.0.html" target="_blank" rel="noreferrer">Semantic Versioning</a>.</p>
+<h2 id="v010--2026-12-10">v0.1.0 — 2026-12-10</h2>
+<p>First standalone release.</p>
+<ul>
+<li>Module path is <code>github.com/Bindles/ironauth</code>; the package is
+<code>github.com/Bindles/ironauth/auth</code>.</li>
+<li>Registration, Argon2id password hashing, server-side sessions, CSRF,
+password recovery, confirmation, lockout, throttling, remember-me, sign-in
+tracking and magic links.</li>
+<li>Optional Google one-click auth with PKCE, stable subject identity and
+explicit linking rules.</li>
+<li><code>Store</code>, <code>Mailer</code> and <code>SessionStore</code> seams, with an in-memory store and
+mailer for tests.</li>
+<li>JSON and HTML replies from the same routes.</li>
+<li>30 tests, including the race detector, plus <code>go vet</code> and <code>gofmt</code> in CI.</li>
+<li>Manual, tutorial, production guides, creation record, Rust-port page, Google
+setup brief and a static documentation site.</li>
+</ul>
+<p>The auth behaviour is the same as the Go port that shipped inside the iron
+repository at <code>go/auth</code>. This release moves it to its own module and tag.</p>
+
+        <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/CHANGELOG.md">Edit this page on GitHub</a></p>
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/google"><span>Previous</span>Google setup</a>
+<a class="doc-pager-next" href="/docs/security"><span>Next</span>Security →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </div>
+    <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

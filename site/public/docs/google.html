@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Google one-click setup — ironauth</title>
+  <meta name="description" content="A free, console-by-console brief for enabling optional Google one-click auth, with the exact redirect URIs and a verification checklist.">
+  <meta name="theme-color" content="#0b0f0e">
+  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/google">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="ironauth">
+  <meta property="og:title" content="Google one-click setup — ironauth">
+  <meta property="og:description" content="A free, console-by-console brief for enabling optional Google one-click auth, with the exact redirect URIs and a verification checklist.">
+  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/google">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="ironauth home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#why">Why</a>
+      <a href="/#features">What you get</a>
+      <a href="/#rust">Rust port</a>
+      <a href="/#quickstart">Quick start</a>
+      <a href="/#scope">Scope</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+    <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/ironauth">GitHub</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>Manual</span>
+            <small>The complete surface</small>
+          </a>
+          <a href="/docs/tutorial">
+            <span>Tutorial</span>
+            <small>A Go app in 15 minutes</small>
+          </a>
+          <a href="/docs/guides">
+            <span>Guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Creation record</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/rust">
+            <span>Rust port</span>
+            <small>The original</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/google" aria-current="page" class="is-active">
+            <span>Google setup</span>
+            <small>Free, optional</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>v0.1.0</small>
+          </a>
+          <a href="/docs/security">
+            <span>Security</span>
+            <small>Report a problem</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#brief-for-the-agent">Brief for the agent</a></li>
+              <li><a href="#console-steps">Console steps</a></li>
+              <li><a href="#common-failures">Common failures</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Google setup</p>
+<h1 id="google-one-click-setup-free">Google one-click setup (free)</h1>
+<p>You can hand this file to any free coding agent. It contains a small brief,
+the exact console steps and the verification checklist. No paid Google API is
+required: OAuth consent, a Web application client and the OpenID userinfo
+endpoint are free. The agent cannot create a Google account or click through a
+human&#39;s consent screen for them; it can drive the console if the human is
+signed in, or tell the human exactly what to click.</p>
+<h2 id="brief-for-the-agent">Brief for the agent</h2>
+<blockquote>
+<p>You are helping a developer enable optional Google sign-in for the Go
+<code>github.com/Bindles/ironauth/auth</code> package. Do not ask for or print the client secret.
+Work with the human in a browser on <code>console.cloud.google.com</code>. Create or
+reuse a project, configure an External OAuth consent screen in Testing mode,
+add the developer as a test user, create a <strong>Web application</strong> OAuth client,
+add the localhost and production callback URIs, and copy the client ID and
+secret into the application&#39;s untracked <code>.env</code>. The callback path is
+<code>{BaseURL}{PathPrefix}/oauth/google/callback</code>, normally
+<code>http://localhost:3000/auth/oauth/google/callback</code>. Then run the app and
+verify the login page shows <strong>Continue with Google</strong> and that a test sign-in
+returns to the app with a session. Never commit the secret, paste it into a
+chat, or put it in client-side code. If <code>gcloud</code> is available, use it only
+where the human&#39;s account and consent allow; otherwise guide the clicks.</p>
+</blockquote>
+<h2 id="console-steps">Console steps</h2>
+<ol>
+<li>Go to <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">https://console.cloud.google.com/</a> and select or create a project.</li>
+<li><strong>APIs &amp; Services → OAuth consent screen</strong>:<ul>
+<li>User type: <strong>External</strong> (fine for development).</li>
+<li>App name, support email and developer email.</li>
+<li>Add your Google account under <strong>Test users</strong> while the app is in Testing.</li>
+<li>You do not need to request sensitive scopes for <code>openid email profile</code>.</li>
+<li><strong>Before real users sign in</strong>, open the consent screen and click
+<strong>Publish app</strong> (Testing → In production). Testing admits only the test
+users you listed. Publishing is free for these scopes; Google may show
+its unverified-app notice until brand verification is complete.</li>
+</ul>
+</li>
+<li><strong>APIs &amp; Services → Credentials → Create credentials → OAuth client ID</strong>:<ul>
+<li>Application type: <strong>Web application</strong>.</li>
+<li>Authorized redirect URI:<ul>
+<li><code>http://localhost:3000/auth/oauth/google/callback</code></li>
+<li><code>https://your-app.example/auth/oauth/google/callback</code> (production)</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>Copy the <strong>Client ID</strong> and <strong>Client secret</strong> into an untracked <code>.env</code>:</li>
+</ol>
+<pre><code class="language-dotenv">GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+</code></pre>
+<ol start="5">
+<li>In the app:</li>
+</ol>
+<pre><code class="language-go">cfg := auth.DefaultConfig()
+cfg.BaseURL = &quot;http://localhost:3000&quot;
+cfg.Google = &amp;auth.GoogleConfig{
+	ClientID:     os.Getenv(&quot;GOOGLE_CLIENT_ID&quot;),
+	ClientSecret: os.Getenv(&quot;GOOGLE_CLIENT_SECRET&quot;),
+}
+a, err := auth.New(cfg)
+</code></pre>
+<ol start="6">
+<li>Run the app and verify:<ul>
+<li><code>GET /auth/login</code> contains <strong>Continue with Google</strong>.</li>
+<li>The start route redirects to <code>accounts.google.com</code> with <code>code_challenge</code>
+and <code>state</code>.</li>
+<li>After consent, the callback redirects home and
+<code>GET /auth/session</code> returns the user.</li>
+<li>A second sign-in with the same Google account reuses that local account.</li>
+<li>An account with a mismatched linked subject is refused.</li>
+<li>Pre-register a password account, sign out, then try Google with the same
+address: the callback must return 409 and must not attach Google. The
+password sign-in must still work; the error page links to password reset
+for a victim who does not know the attacker&#39;s password. Sign in first,
+then open <code>{PathPrefix}/oauth/google/start</code> (the account page shows
+<strong>Connect Google</strong>) to connect it explicitly when the addresses match.</li>
+<li>If Google changes the address of a linked account, the local email moves
+to the new address and links mailed to the old address stop working.</li>
+</ul>
+</li>
+</ol>
+<h2 id="common-failures">Common failures</h2>
+<ul>
+<li><code>redirect_uri_mismatch</code>: the URI must match exactly, including scheme, port,
+path and trailing slash.</li>
+<li><code>access_denied</code>: the account is not a test user while the consent screen is
+in Testing.</li>
+<li><code>Google sign-in is temporarily unavailable</code>: check the token/userinfo
+exchange and server egress; never log the client secret or authorization
+code.</li>
+<li><code>Google did not verify that email address</code>: the provider returned
+<code>email_verified: false</code>; the package refuses to link it.</li>
+</ul>
+
+        <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/GOOGLE_SETUP.md">Edit this page on GitHub</a></p>
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/blog"><span>Previous</span>Blog</a>
+<a class="doc-pager-next" href="/docs/changelog"><span>Next</span>Changelog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </div>
+    <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

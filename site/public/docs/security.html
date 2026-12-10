@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security policy — ironauth</title>
+  <meta name="description" content="How to report a vulnerability in ironauth, what is in scope, and the production settings most often wrong.">
+  <meta name="theme-color" content="#0b0f0e">
+  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/security">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="ironauth">
+  <meta property="og:title" content="Security policy — ironauth">
+  <meta property="og:description" content="How to report a vulnerability in ironauth, what is in scope, and the production settings most often wrong.">
+  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/security">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="ironauth home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#why">Why</a>
+      <a href="/#features">What you get</a>
+      <a href="/#rust">Rust port</a>
+      <a href="/#quickstart">Quick start</a>
+      <a href="/#scope">Scope</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+    <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/ironauth">GitHub</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>Manual</span>
+            <small>The complete surface</small>
+          </a>
+          <a href="/docs/tutorial">
+            <span>Tutorial</span>
+            <small>A Go app in 15 minutes</small>
+          </a>
+          <a href="/docs/guides">
+            <span>Guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Creation record</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/rust">
+            <span>Rust port</span>
+            <small>The original</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/google">
+            <span>Google setup</span>
+            <small>Free, optional</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>v0.1.0</small>
+          </a>
+          <a href="/docs/security" aria-current="page" class="is-active">
+            <span>Security</span>
+            <small>Report a problem</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#supported-versions">Supported versions</a></li>
+              <li><a href="#report-a-vulnerability">Report a vulnerability</a></li>
+              <li><a href="#in-scope">In scope</a></li>
+              <li><a href="#out-of-scope">Out of scope</a></li>
+              <li><a href="#security-model">Security model</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Security policy</p>
+<h1 id="security-policy">Security policy</h1>
+<h2 id="supported-versions">Supported versions</h2>
+<p><code>v0.1.x</code> is the current line. Security fixes land on <code>main</code> and in a new patch
+release.</p>
+<h2 id="report-a-vulnerability">Report a vulnerability</h2>
+<p>Do not open a public issue for a security problem. Use GitHub&#39;s private
+vulnerability reporting:</p>
+<p><a href="https://github.com/Bindles/ironauth/security/advisories/new" target="_blank" rel="noreferrer">https://github.com/Bindles/ironauth/security/advisories/new</a></p>
+<p>Include the affected version or commit, the route or service method, the
+preconditions, the steps to reproduce, and the impact you observed. If you
+have a patch, include it in the advisory; do not open a pull request for an
+unfixed vulnerability.</p>
+<p>I will acknowledge the report as soon as I can, investigate it, and coordinate
+a fix and a disclosure date with you. Please give me a reasonable window before
+public disclosure.</p>
+<h2 id="in-scope">In scope</h2>
+<ul>
+<li>The auth service and its state machines: registration, sign-in, reset,
+confirmation, unlock, magic links, remember-me, lockout and throttling.</li>
+<li>The <code>net/http</code> handler: routing, CSRF, cookies, JSON parsing, headers and
+session handling.</li>
+<li>The Google authorization-code flow and account-linking rules.</li>
+<li>The in-memory store and mailer when used as shipped.</li>
+</ul>
+<h2 id="out-of-scope">Out of scope</h2>
+<ul>
+<li>An application&#39;s own <code>Store</code> implementation, <code>Mailer</code>, session backend or
+reverse-proxy configuration.</li>
+<li>Account enumeration through an application&#39;s own pages, logs or mail
+provider.</li>
+<li>Denial of service from a deployment that ignores the documented request and
+throttling limits.</li>
+<li>Missing features that are listed as out of scope for v1.0 in the
+<a href="/docs/readme#scope-for-v10">manual</a>.</li>
+</ul>
+<h2 id="security-model">Security model</h2>
+<p>The <a href="/docs/readme#security-model">manual</a> describes the password hashing, session
+rotation, token storage, CSRF rules, Google linking rules and headers. Read it
+before you deploy. The two settings most often wrong in production are:</p>
+<ul>
+<li><code>BaseURL</code> must be the public <code>https://</code> origin.</li>
+<li><code>SecureCookies</code> should be true, and the session store should have a positive
+max age.</li>
+</ul>
+<p>The default <code>MemoryStore</code>, <code>MemoryMailer</code> and in-memory session store are for
+tests and one-process prototypes. They are not durable.</p>
+
+        <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/SECURITY.md">Edit this page on GitHub</a></p>
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/changelog"><span>Previous</span>Changelog</a>
+<a class="doc-pager-next" href="/docs/license"><span>Next</span>License →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </div>
+    <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.1.0 · 2026</p>
+  </footer>
+</body>
+</html>

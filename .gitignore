@@ -1,0 +1,8 @@
+site/node_modules/
+site/.bun/
+.env
+.env.*
+*.log
+tmp/
+.DS_Store
+Thumbs.db
