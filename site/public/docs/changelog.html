@@ -133,7 +133,7 @@ operation.</li>
 contract for the Rust and Go ports. <a href="DECISIONS.md"><code>DECISIONS.md</code></a> records the
 passkeys/WebAuthn decision as out of scope for 1.x.</li>
 <li>A shared JSON conformance suite runs the token lifecycle, bad credentials and
-the per-IP spray budget in both ports. The fixture is checked into both
+the per-IP spray budget in both the Rust core and this port. The fixture is checked into both
 repositories; a drift test compares the copies. See <code>conformance/</code>.</li>
 <li><a href="PERFORMANCE.md"><code>PERFORMANCE.md</code></a> publishes reproducible Argon2id, session
 and API-token numbers with the exact commands and the security regression

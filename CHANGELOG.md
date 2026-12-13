@@ -32,7 +32,7 @@ All notable changes to `ironauth` are recorded here. The format follows
   contract for the Rust and Go ports. [`DECISIONS.md`](DECISIONS.md) records the
   passkeys/WebAuthn decision as out of scope for 1.x.
 - A shared JSON conformance suite runs the token lifecycle, bad credentials and
-  the per-IP spray budget in both ports. The fixture is checked into both
+  the per-IP spray budget in both the Rust core and this port. The fixture is checked into both
   repositories; a drift test compares the copies. See `conformance/`.
 - [`PERFORMANCE.md`](PERFORMANCE.md) publishes reproducible Argon2id, session
   and API-token numbers with the exact commands and the security regression
