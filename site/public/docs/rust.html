@@ -106,11 +106,12 @@ The Rust implementation is not in this repository. It lives in
 <ul>
 <li><strong>Source:</strong> <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>crates/iron/src/auth/</code></a></li>
 <li><strong>Manual:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH.md" target="_blank" rel="noreferrer"><code>AUTH.md</code></a></li>
+<li><strong>Port contract:</strong> <a href="PARITY.md"><code>PARITY.md</code></a> — one page for routes, JSON, throttle and headers</li>
 <li><strong>Rust vs Go:</strong> <a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">the comparison</a></li>
 <li><strong>Demo:</strong> <a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-demo" target="_blank" rel="noreferrer">run the Rust auth demo</a></li>
 <li><strong>Google setup:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md" target="_blank" rel="noreferrer"><code>AUTH_GOOGLE_SETUP.md</code></a></li>
-<li><strong>Tests:</strong> 45 auth tests with the <code>oauth</code> feature</li>
-<li><strong>Size:</strong> 13 modules and the test file, 6,534 lines</li>
+<li><strong>Tests:</strong> Rust auth suite (<code>cargo test -p iron-auth-core</code>) with the <code>oauth</code> feature</li>
+<li><strong>Size:</strong> 13 modules and the test files</li>
 </ul>
 <h2 id="why-it-is-not-a-separate-repository">Why it is not a separate repository</h2>
 <p>The Rust module is part of iron on purpose. It uses iron&#39;s typed ORM adapter,
@@ -216,6 +217,8 @@ password reset.</li>
 <li>Generic credential errors and generic recovery responses.</li>
 <li>Google&#39;s stable subject as the identity, not the address it reports.</li>
 <li>One remembered device: a new remember token retires the previous one.</li>
+<li>Hashed API tokens with the same issue, list, revoke, expiry and last-used
+rules, served from the same management routes in HTML and JSON.</li>
 </ul>
 <p>The Go package changes the shape, not the rules: synchronous methods with
 <code>context.Context</code>, interfaces instead of traits, <code>net/http</code> instead of axum,

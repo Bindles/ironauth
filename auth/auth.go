@@ -349,8 +349,18 @@ func (a *Auth) validatePassword(password, confirmation string) error {
 // remember token. Credential failures are deliberately indistinguishable.
 func (a *Auth) SignIn(ctx context.Context, email, password string, remember bool, ip string, sess *Session) (*SignIn, error) {
 	email = NormalizeEmail(email)
-	if !a.allowAttempt("login:" + email) {
+	emailKey := "login:" + email
+	if !a.allowAttempt(emailKey) {
 		return nil, throttled()
+	}
+	// Laravel-style login throttle: the account key stops guesses against one
+	// address, and the IP key stops one client from spraying many addresses.
+	// The IP budget is wider so a shared office address keeps its per-account
+	// budget. Both checks run before the user lookup.
+	if ip != "" {
+		if !a.allowAttemptWithLimit("login-ip:"+ip, a.cfg.ThrottleAttempts*4) {
+			return nil, throttled()
+		}
 	}
 	u, err := a.store.UserByEmail(ctx, email)
 	if errors.Is(err, ErrNotFound) {
@@ -376,7 +386,9 @@ func (a *Auth) SignIn(ctx context.Context, email, password string, remember bool
 	if a.cfg.Confirmable && u.ConfirmedAt.IsZero() && !a.grace(u) {
 		return nil, unconfirmedError()
 	}
-	a.clearThrottle("login:" + email)
+	// Clear the account key after a success. The IP key is deliberately not
+	// cleared: one valid account must not reset the address budget.
+	a.clearThrottle(emailKey)
 	return a.finishSignIn(ctx, u, remember, ip, sess)
 }
 
@@ -618,7 +630,7 @@ func (a *Auth) ResetPassword(ctx context.Context, raw, password, confirmation st
 	u.SessionVersion++
 	u.FailedAttempts = 0
 	u.LockedAt = time.Time{}
-	if err := a.store.UpdateUserFields(ctx, u.ID, map[string]any{
+	if err := a.store.SetPassword(ctx, u.ID, map[string]any{
 		"password_hash":   u.PasswordHash,
 		"session_version": u.SessionVersion,
 		"failed_attempts": u.FailedAttempts,
@@ -626,7 +638,6 @@ func (a *Auth) ResetPassword(ctx context.Context, raw, password, confirmation st
 	}); err != nil {
 		return PublicUser{}, internalError(err)
 	}
-	_ = a.store.DeleteTokens(ctx, u.ID, PurposeRemember)
 	if sess != nil {
 		sess.Destroy()
 	}
@@ -749,6 +760,10 @@ func (a *Auth) MagicSignIn(ctx context.Context, raw string, sess *Session) (*Sig
 }
 
 func (a *Auth) allowAttempt(key string) bool {
+	return a.allowAttemptWithLimit(key, a.cfg.ThrottleAttempts)
+}
+
+func (a *Auth) allowAttemptWithLimit(key string, limit int) bool {
 	now := a.now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -768,7 +783,7 @@ func (a *Auth) allowAttempt(key string) bool {
 	if v.started.IsZero() || now.Sub(v.started) > a.cfg.ThrottleWindow {
 		v = attempt{started: now}
 	}
-	if v.count >= a.cfg.ThrottleAttempts {
+	if v.count >= limit {
 		return false
 	}
 	v.count++

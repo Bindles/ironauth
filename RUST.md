@@ -6,11 +6,12 @@ The Rust implementation is not in this repository. It lives in
 
 - **Source:** [`crates/iron/src/auth/`](https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/)
 - **Manual:** [`AUTH.md`](https://github.com/Bindles/iron/blob/main/AUTH.md)
+- **Port contract:** [`PARITY.md`](PARITY.md) — one page for routes, JSON, throttle and headers
 - **Rust vs Go:** [the comparison](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports)
 - **Demo:** [run the Rust auth demo](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-demo)
 - **Google setup:** [`AUTH_GOOGLE_SETUP.md`](https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md)
-- **Tests:** 45 auth tests with the `oauth` feature
-- **Size:** 13 modules and the test file, 6,534 lines
+- **Tests:** Rust auth suite (`cargo test -p iron-auth-core`) with the `oauth` feature
+- **Size:** 13 modules and the test files
 
 ## Why it is not a separate repository
 
@@ -60,6 +61,8 @@ The Go port keeps the Rust behaviour that matters:
 - Generic credential errors and generic recovery responses.
 - Google's stable subject as the identity, not the address it reports.
 - One remembered device: a new remember token retires the previous one.
+- Hashed API tokens with the same issue, list, revoke, expiry and last-used
+  rules, served from the same management routes in HTML and JSON.
 
 The Go package changes the shape, not the rules: synchronous methods with
 `context.Context`, interfaces instead of traits, `net/http` instead of axum,

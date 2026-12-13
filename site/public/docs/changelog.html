@@ -89,6 +89,7 @@
           <details class="doc-toc">
             <summary>On this page</summary>
             <ol>
+              <li><a href="#unreleased">Unreleased</a></li>
               <li><a href="#v022--2026-12-10">v0.2.2 — 2026-12-10</a></li>
               <li><a href="#v021--2026-12-10">v0.2.1 — 2026-12-10</a></li>
               <li><a href="#v020--2026-12-10">v0.2.0 — 2026-12-10</a></li>
@@ -104,6 +105,43 @@
 <p>All notable changes to <code>ironauth</code> are recorded here. The format follows
 <a href="https://keepachangelog.com/en/1.1.0/" target="_blank" rel="noreferrer">Keep a Changelog</a>, and the project uses
 <a href="https://semver.org/spec/v2.0.0.html" target="_blank" rel="noreferrer">Semantic Versioning</a>.</p>
+<h2 id="unreleased">Unreleased</h2>
+<ul>
+<li>API tokens for non-browser clients: <code>IssueAPIToken</code>, <code>RevokeAPIToken</code>,
+<code>AuthenticateAPIToken</code> and <code>RequestGuard</code>. Only the SHA-256 digest is stored;
+tokens expire, record their last use, and are revoked by a password change or
+reset. An API token does not bypass a lockout.</li>
+<li>Token management routes and account page: <code>GET {PathPrefix}/api-tokens</code>
+lists the signed-in account&#39;s tokens, <code>POST {PathPrefix}/api-tokens</code> issues
+one, and <code>POST {PathPrefix}/api-tokens/{id}/revoke</code> revokes one. HTML and JSON
+use the same paths; every mutation checks CSRF. The raw value is shown once.</li>
+<li>Login throttling now has a per-IP window as well as the per-account window.
+The IP budget is four times the account budget, and a success clears only the
+account key. A spray across many addresses no longer gets only one account&#39;s
+budget. Go uses the socket peer by default; set <code>TrustProxyHeaders</code> only
+behind a proxy that overwrites <code>X-Forwarded-For</code>/<code>X-Real-IP</code>.</li>
+<li>Go auth responses now include <code>X-Content-Type-Options: nosniff</code>.</li>
+<li>Rust <code>AuthStore</code> now requires <code>list_api_tokens</code>; the built-in memory and iron
+stores implement it. A custom store must return its account&#39;s token rows
+explicitly instead of silently showing none.</li>
+<li><code>Store</code> gains <code>CreateAPIToken</code>, <code>APIToken</code>, <code>ListAPITokens</code>, <code>TouchAPIToken</code>,
+<code>DeleteAPIToken</code> and <code>SetPassword</code>. A custom store must keep the digest
+unique, list only the owner&#39;s tokens, remove only the owner&#39;s token, and
+apply the password change and the remember/API token revocation as one
+operation.</li>
+<li><a href="PARITY.md"><code>PARITY.md</code></a> is the canonical route, JSON, throttle and header
+contract for the Rust and Go ports. <a href="DECISIONS.md"><code>DECISIONS.md</code></a> records the
+passkeys/WebAuthn decision as out of scope for 1.x.</li>
+<li>A shared JSON conformance suite runs the token lifecycle, bad credentials and
+the per-IP spray budget in both ports. The fixture is checked into both
+repositories; a drift test compares the copies. See <code>conformance/</code>.</li>
+<li><a href="PERFORMANCE.md"><code>PERFORMANCE.md</code></a> publishes reproducible Argon2id, session
+and API-token numbers with the exact commands and the security regression
+test names.</li>
+<li>The test suite covers the hashed token, guard, expiry, confirmation,
+revocation, token management routes, CSRF, both throttle windows and the
+shared conformance cases.</li>
+</ul>
 <h2 id="v022--2026-12-10">v0.2.2 — 2026-12-10</h2>
 <p>Polish patch. No API additions.</p>
 <ul>

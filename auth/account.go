@@ -79,7 +79,7 @@ func (a *Auth) ChangePassword(ctx context.Context, userID int64, current, passwo
 	u.SessionVersion++
 	u.FailedAttempts = 0
 	u.LockedAt = time.Time{}
-	if err := a.store.UpdateUserFields(ctx, u.ID, map[string]any{
+	if err := a.store.SetPassword(ctx, u.ID, map[string]any{
 		"password_hash":   u.PasswordHash,
 		"session_version": u.SessionVersion,
 		"failed_attempts": u.FailedAttempts,
@@ -87,7 +87,6 @@ func (a *Auth) ChangePassword(ctx context.Context, userID int64, current, passwo
 	}); err != nil {
 		return internalError(err)
 	}
-	_ = a.store.DeleteTokens(ctx, u.ID, PurposeRemember)
 	return nil
 }
 

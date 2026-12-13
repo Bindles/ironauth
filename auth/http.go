@@ -91,6 +91,9 @@ func (a *Auth) Handler() http.Handler {
 	mux.HandleFunc("POST "+p+"/account/totp/confirm", a.handle(true, a.confirmTOTP))
 	mux.HandleFunc("POST "+p+"/account/totp/disable", a.handle(true, a.disableTOTP))
 	mux.HandleFunc("POST "+p+"/account/totp/recovery", a.handle(true, a.regenerateRecovery))
+	mux.HandleFunc("GET "+p+"/api-tokens", a.handle(false, a.apiTokensPage))
+	mux.HandleFunc("POST "+p+"/api-tokens", a.handle(true, a.issueAPIToken))
+	mux.HandleFunc("POST "+p+"/api-tokens/{id}/revoke", a.handle(true, a.revokeAPIToken))
 	mux.HandleFunc("GET "+p+"/totp", a.handle(false, a.totpChallengePage))
 	mux.HandleFunc("POST "+p+"/totp", a.handle(true, a.totpChallenge))
 	if a.GoogleEnabled() {
@@ -115,7 +118,7 @@ func (a *Auth) handle(mutation bool, action func(*incoming) *reply) http.Handler
 
 func (a *Auth) read(w http.ResponseWriter, r *http.Request) *incoming {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	in := &incoming{r: r, wantsJSON: wantsJSON(r), clientIP: clientIP(r)}
+	in := &incoming{r: r, wantsJSON: wantsJSON(r), clientIP: clientIP(r, a.cfg.TrustProxyHeaders)}
 	in.sess = a.sess.Load(r)
 	in.values = requestValues(r)
 	if c, cerr := r.Cookie(a.rememberCookieName()); cerr == nil {
@@ -162,12 +165,14 @@ func requestValues(r *http.Request) url.Values {
 	return r.Form
 }
 
-func clientIP(r *http.Request) string {
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		return strings.TrimSpace(strings.Split(forwarded, ",")[0])
-	}
-	if real := r.Header.Get("X-Real-IP"); real != "" {
-		return strings.TrimSpace(real)
+func clientIP(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			return strings.TrimSpace(strings.Split(forwarded, ",")[0])
+		}
+		if real := r.Header.Get("X-Real-IP"); real != "" {
+			return strings.TrimSpace(real)
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil {
@@ -200,6 +205,7 @@ func (a *Auth) finish(w http.ResponseWriter, in *incoming, rep *reply) {
 	a.sess.Commit(in.sess, w)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	if rep.location != "" {

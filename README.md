@@ -5,19 +5,22 @@
 Registration, Argon2id passwords, server-side sessions, CSRF, password
 recovery, confirmation, lockout, throttling, remember-me, tracking, magic
 links, account email and password editing, authenticator-app two-factor
-authentication, and SMTP or queued mail. Optional Google one-click auth is off
-by default. The package depends on `net/http`, the standard library and
+authentication, hashed API tokens with a browser page to issue, list and revoke
+them, and SMTP or queued mail. Optional Google one-click auth is off by default. The package depends on `net/http`, the standard library and
 `golang.org/x/crypto/argon2`; it does not import a web framework, an ORM or a
 template engine.
 
 The Rust original lives in [`iron::auth`](https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/).
 The two implementations share a route and security contract, not a database or
 source code. Read the [Rust vs Go comparison](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports)
-before choosing or moving between them.
+before choosing or moving between them. The canonical contract, including the
+token routes and throttle budgets, is [PARITY.md](PARITY.md). Measured auth
+numbers and the commands that reproduce them are in
+[PERFORMANCE.md](PERFORMANCE.md).
 
 - **Version:** v0.2.2
 - **Go:** 1.23 or newer
-- **Tests:** 39, all passing (`go test ./...`); `go test -race ./...` passes
+- **Tests:** `go test ./...` and `go test -race ./...` (see [Tests](#tests))
 - **License:** MIT
 
 ## Install it
@@ -161,6 +164,11 @@ a.ConfirmTOTP(ctx, userID, code) ([]string, error)
 a.SignInTOTP(ctx, code, ip, sess) (*SignIn, error)
 a.DisableTOTP(ctx, userID, code) error
 a.RegenerateTOTPRecoveryCodes(ctx, userID, code) ([]string, error)
+a.IssueAPIToken(ctx, userID, name, ttl) (*IssuedAPIToken, error)
+a.ListAPITokens(ctx, userID) ([]APIToken, error)
+a.RevokeAPIToken(ctx, userID, tokenID) (bool, error)
+a.AuthenticateAPIToken(ctx, raw) (*PublicUser, error)
+a.RequestGuard(r) (*PublicUser, error)
 a.GoogleStart(sess) (string, error)          // only when Google is configured
 a.GoogleCallback(ctx, code, state, ip, sess) (*SignIn, error)
 ```
@@ -177,6 +185,20 @@ account. `RevokeRemember` disposes of one token without ending the session.
 recovery codes. `ChangePassword` requires the current password unless the
 account has none yet, which is the case for an account first created through
 Google. A password change signs every other session out.
+
+`IssueAPIToken` is the credential for a non-browser client. The raw value is
+returned once in `IssuedAPIToken.Raw`; the store keeps only its SHA-256 digest.
+`RequestGuard` reads `Authorization: Bearer <token>` from an `*http.Request`
+and returns the account, or nil when the header is absent, malformed or the
+token is unknown. `AuthenticateAPIToken` does the same for a raw value. An
+expired token is deleted, a locked account does not authenticate (and neither
+does an unconfirmed account when `Confirmable` is on), and the row records its
+last use. A password change or reset revokes every API token for the account.
+
+Signed-in users manage tokens at `{PathPrefix}/api-tokens`: the HTML page lists
+tokens (active and expired), issues a new one, and revokes one by id. The raw
+value is shown once, on the issue response. The same paths return JSON. These methods and
+routes are on `main`; install `@main` until the next tagged release.
 
 Errors are `*auth.Error` values with an HTTP `Status`, a user-facing `Message`
 and optional field errors:
@@ -206,6 +228,9 @@ application/json`, for JSON.
 | `GET`, `POST` | `/auth/unlock` | Unlock with `?token=`, request without |
 | `GET`, `POST` | `/auth/magic` | Magic-link page, request and sign-in |
 | `GET` | `/auth/session` | Current user and CSRF token (HTML redirects to the account page) |
+| `GET` | `/auth/api-tokens` | List API tokens and show the issue form |
+| `POST` | `/auth/api-tokens` | Issue a token; the raw value is shown once |
+| `POST` | `/auth/api-tokens/{id}/revoke` | Revoke one token owned by the signed-in account |
 | `GET` | `/auth/account` | Account page: email, password, TOTP, Google |
 | `POST` | `/auth/account/email` | Change the email after checking the password |
 | `POST` | `/auth/account/password` | Change the password and sign out |
@@ -257,8 +282,8 @@ empty fields.
 | `SignInAfterReset` | `false` | Start a session after a reset |
 | `AfterSignInPath` | `/` | HTML redirect after sign-in |
 | `AfterSignOutPath` | derived | HTML redirect after sign-out; defaults to `<PathPrefix>/login` |
-| `ThrottleAttempts` | 10 | Attempts allowed per key in the window |
-| `ThrottleWindow` | 5 minutes | Per-email cool-down window |
+| `ThrottleAttempts` | 10 | Failed password attempts per account in the window; the client-IP budget is 4 times this |
+| `ThrottleWindow` | 5 minutes | Cool-down window for the account and client-IP budgets |
 | `TOTP` | 30s period, 6 digits, ±1 step, 10 recovery codes, 5-minute challenge | Authenticator-app second factor |
 | `Google` | `nil` | Optional Google OAuth client |
 | `Store` | `NewMemoryStore()` | Persistence seam |
@@ -292,6 +317,7 @@ type Store interface {
 	CreateUser(context.Context, *User) error
 	UpdateUser(context.Context, *User) error
 	UpdateUserFields(context.Context, int64, map[string]any) error
+	SetPassword(context.Context, int64, map[string]any) error
 	UserByID(context.Context, int64) (*User, error)
 	UserByEmail(context.Context, string) (*User, error)
 	UserByOAuthSubject(context.Context, string, string) (*User, error)
@@ -300,6 +326,11 @@ type Store interface {
 	ConsumeToken(context.Context, string, string) (*Token, error)
 	DeleteToken(context.Context, string) error
 	DeleteTokens(context.Context, int64, string) error
+	CreateAPIToken(context.Context, *APIToken) error
+	APIToken(context.Context, string) (*APIToken, error)
+	ListAPITokens(context.Context, int64) ([]APIToken, error)
+	TouchAPIToken(context.Context, int64, time.Time) error
+	DeleteAPIToken(context.Context, int64, int64) (bool, error)
 }
 ```
 
@@ -316,6 +347,15 @@ The contract matters as much as the method names:
 - `ConsumeToken` must atomically look up and delete, so a reset link cannot be
   replayed by two concurrent requests. Return `ErrNotFound` for an unknown
   digest or a digest issued for another purpose.
+- `CreateAPIToken` must assign an id and keep the SHA-256 digest unique;
+  return `ErrConflict` for a duplicate or empty digest. `ListAPITokens` returns
+  only the given account's rows, oldest first; the route layer removes the
+  digest before it serializes them. `DeleteAPIToken` must remove a row only
+  when it belongs to the given account.
+- `SetPassword` must apply the password fields and revoke the account's
+  remember and API tokens as one operation. `ChangePassword` and
+  `ResetPassword` call it, so a store that can transact cannot leave a live
+  bearer token behind.
 - `ConsumeTOTPRecoveryCode` is an optional extension. When a store implements
   it, it must atomically remove one SHA-256 digest from the account's recovery
   codes and report whether it was present. `MemoryStore` does. A store used by
@@ -457,13 +497,17 @@ the store as sensitive: a database copy contains the TOTP seeds.
   the identity; an anonymous Google callback never adopts a password account
   from a matching email. Explicit linking requires a signed-in account and a
   matching address; an unknown subject still creates a new account.
-- Per-email throttling and account lockout. Lockout increments the session
-  version and revokes remember tokens, so existing sessions stop working.
-  The throttle map is capped at 4,096 keys and fails closed.
+- Per-account and per-IP login throttling, plus account lockout. The account
+  budget is `ThrottleAttempts`; the client-IP budget is four times wider, so a
+  shared office address is not punished like one account. A successful sign-in
+  clears only the account key. Lockout increments the session version and
+  revokes remember tokens, so existing sessions stop working. The throttle map
+  is bounded and fails closed.
 - HTML responses set `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
   `X-Frame-Options: DENY` and a restrictive CSP.
-- IP tracking uses `X-Forwarded-For`, `X-Real-IP` or the socket peer. Only trust
-  forwarding headers behind a proxy that overwrites them.
+- IP tracking uses the socket peer by default. `TrustProxyHeaders` makes it read
+  `X-Forwarded-For`/`X-Real-IP`; enable it only behind a proxy that overwrites
+  those headers. A direct client can spoof them.
 - TOTP secrets are stored as text in the user row; recovery codes are stored
   as SHA-256 digests and are removed when used. `MemoryStore` removes a digest
   under its lock, so one code cannot be spent twice. A second factor is
@@ -471,6 +515,10 @@ the store as sensitive: a database copy contains the TOTP seeds.
   reset that would otherwise start a session.
 - The password hash, OAuth subject, TOTP secret, recovery digests and session
   version are not in the JSON user view.
+- API tokens are bearer credentials stored as SHA-256 digests. They expire,
+  record their last use, do not bypass a lockout, and are revoked by a password
+  change or reset. The token page and JSON routes list only the owner's tokens
+  and never return a digest. Show the raw value once, at issue time.
 
 ## Tests
 
@@ -480,19 +528,26 @@ go test -race ./...
 go vet ./...
 ```
 
-The 39 tests cover registration, duplicate emails, sign-in tracking, credential
+The tests cover registration, duplicate emails, sign-in tracking, credential
 enumeration, CSRF rejection, lockout and unlock, reset replay and expiry,
-session revocation, confirmation, remember-me, magic links, throttling,
-timeouts, the memory store, the HTTP surface, session regeneration, the Google
-link rules, account email and password changes, TOTP on every sign-in path,
-recovery codes including concurrent use, the TOTP algorithm vector, the SMTP
-client including a stalled session, and the queued mailer. They use `httptest` and a cookie jar, not mocks of the HTTP layer.
+session revocation, confirmation, remember-me, magic links, per-account and
+per-IP throttling, timeouts, the memory store, the HTTP surface, session
+regeneration, the Google link rules, account email and password changes, TOTP
+on every sign-in path, recovery codes including concurrent use, the TOTP
+algorithm vector, the SMTP client including a stalled session, the queued
+mailer, API token issue, list, revoke, use, expiry, lockout, confirmation and
+guard parsing, the token routes and their CSRF checks, and a failed password
+store that must not leave a live token. They use `httptest` and a cookie jar,
+not mocks of the HTTP layer.
 
 ## Documentation
 
 - [`TUTORIAL.md`](TUTORIAL.md) — add auth to a Go application in 15 minutes.
 - [`GUIDES.md`](GUIDES.md) — production store, mailer, proxy, API and testing
   guides.
+- [`PARITY.md`](PARITY.md) — the canonical route, JSON, throttle and header
+  contract shared with the Rust ports.
+- [`DECISIONS.md`](DECISIONS.md) — the passkeys/WebAuthn decision record.
 - [`PORTING.md`](PORTING.md) — how the Go port was made and what it keeps from
   the Rust implementation.
 - [`BLOG.md`](BLOG.md) — a blog post on why the port exists and what it costs.
@@ -505,11 +560,11 @@ This release covers the common Devise surface for one application:
 registration, password sign-in, shared server-side sessions, CSRF, password
 recovery, confirmation, lockout, throttling, remember-me, tracking, magic
 links, optional Google, account email and password editing, TOTP with recovery
-codes, and SMTP or queued mail.
+codes, hashed API tokens with issue/list/revoke routes, and SMTP or queued mail.
 
-These are deliberately out of scope, not unfinished: WebAuthn/passkeys, an
-administrator UI, a provider table beyond Google, durable SQL or session
-adapters, and durable background jobs. The `Store`, `Mailer`, `GoogleExchanger`
+These are deliberately out of scope, not unfinished: WebAuthn/passkeys (see
+[DECISIONS.md](DECISIONS.md)), an administrator UI, a provider table beyond
+Google, durable SQL or session adapters, and durable background jobs. The `Store`, `Mailer`, `GoogleExchanger`
 and `SessionStore` seams are where an application adds them. The HTML pages are
 deliberately plain; they are a working surface, not a design system.
 

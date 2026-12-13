@@ -109,7 +109,8 @@ and what was left behind.</p>
 <p>The port is not a line-by-line translation. Rust and Go solve different parts
 of the problem in different ways: Rust has traits, async and a typed ORM; Go has
 interfaces, <code>context</code> and <code>net/http</code>. The goal was to keep the <strong>auth
-behaviour</strong> and let each language hold it in its own shape.</p>
+behaviour</strong> and let each language hold it in its own shape. The resulting
+contract is <a href="PARITY.md">PARITY.md</a>; this file records how the Go side was made.</p>
 <h2 id="where-it-came-from">Where it came from</h2>
 <p>The source of truth is the Rust auth module in
 <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>crates/iron/src/auth/</code></a>:</p>
@@ -142,6 +143,11 @@ behaviour</strong> and let each language hold it in its own shape.</p>
 <td><code>types.go</code>, <code>auth.go</code></td>
 </tr>
 <tr>
+<td><code>api_token.rs</code>, <code>guard.rs</code></td>
+<td>hashed API bearer tokens and the request guard</td>
+<td><code>api_token.go</code></td>
+</tr>
+<tr>
 <td><code>mailer.rs</code></td>
 <td>delivery seam and memory mailer</td>
 <td><code>types.go</code> (<code>Mailer</code>, <code>MemoryMailer</code>)</td>
@@ -154,12 +160,12 @@ behaviour</strong> and let each language hold it in its own shape.</p>
 <tr>
 <td><code>http.rs</code></td>
 <td>routes, CSRF, JSON/HTML replies, cookies</td>
-<td><code>http.go</code></td>
+<td><code>http.go</code>, <code>http_tokens.go</code></td>
 </tr>
 <tr>
 <td><code>page.rs</code></td>
 <td>self-contained HTML pages</td>
-<td><code>http.go</code></td>
+<td><code>http.go</code>, <code>http_tokens.go</code> (token page)</td>
 </tr>
 <tr>
 <td><code>totp.rs</code></td>
@@ -188,8 +194,8 @@ behaviour</strong> and let each language hold it in its own shape.</p>
 </tr>
 <tr>
 <td><code>tests.rs</code></td>
-<td>45 Rust auth tests</td>
-<td><code>auth_test.go</code> (39 Go tests)</td>
+<td>Rust auth tests</td>
+<td><code>auth_test.go</code>, <code>features_test.go</code>, <code>api_token_test.go</code>, <code>http_tokens_test.go</code>, <code>throttle_test.go</code> (Go suite)</td>
 </tr>
 </tbody></table></div>
 <p>The Go port is a standalone module, <code>github.com/Bindles/ironauth</code>, so an
@@ -267,6 +273,11 @@ reset; the old store entry is retired.</li>
 answers, and no account-existence signal from mail delivery.</li>
 <li><strong>Hashed one-time tokens</strong>: SHA-256 digests at rest, a purpose on every
 token, single use, expiry checked on consume.</li>
+<li><strong>Hashed API tokens</strong>: a 256-bit random bearer value stored only as its
+SHA-256 digest, with an expiry, a last-used time, explicit revocation, a
+<code>RequestGuard</code>, and revocation on a password change or reset. A token does
+not bypass a lockout. Signed-in users issue, list and revoke tokens from the
+<code>api-tokens</code> HTML page or the same JSON routes.</li>
 <li><strong>CSRF</strong> on every state-changing route, in the form or <code>X-CSRF-Token</code>,
 compared in constant time.</li>
 <li><strong>Lockout</strong>: <code>MaxAttempts</code> failures lock the account, increment
@@ -313,9 +324,8 @@ upgrades the store&#39;s <code>Secure</code> flag.</li>
 <code>fmt.Sscanf</code>, so <code>12junk</code> is not a user id.</li>
 </ul>
 <h2 id="the-test-port">The test port</h2>
-<p>The Rust auth suite has 45 tests across the service, HTTP layer, account
-editing, TOTP, OAuth and the migrations. The Go suite has 39, organised around
-the same risks:</p>
+<p>The Rust auth suite covers the service, HTTP layer, account editing, TOTP,
+OAuth and the migrations. The Go suite is organised around the same risks:</p>
 <ul>
 <li>HTTP flows with <code>httptest</code> and a real cookie jar: register, sign in, session,
 logout, CSRF rejection.</li>
@@ -325,7 +335,10 @@ logout, CSRF rejection.</li>
 <li>Remember-me resume and the stale-cookie case.</li>
 <li>Every Google linking rule: new account, existing password account, mismatched
 address, another account&#39;s subject, an address change, a first-login race.</li>
-<li>Memory-store uniqueness and field-only updates.</li>
+<li>Memory-store uniqueness and field-only updates, including the API-token
+digest rules.</li>
+<li>API-token issue, list, use, revocation, expiry, lockout, the management
+routes and their CSRF checks, and Bearer-header parsing.</li>
 <li>Session regeneration, throttle-map capacity, validation and the session
 policy.</li>
 </ul>
@@ -335,24 +348,24 @@ part of the release check.</p>
 <h2 id="what-the-port-does-not-do">What the port does not do</h2>
 <p>It does not port the ORM, migrations, templates, the Rust <code>Auth</code> middleware for
 iron controllers, or the <code>oauth</code> Cargo feature boundary. It does not add
-WebAuthn, an admin UI or a multi-provider table. Those are application products
-or policy, not auth core.</p>
+WebAuthn (see <a href="DECISIONS.md">DECISIONS.md</a>), an admin UI or a multi-provider
+table. Those are application products or policy, not auth core.</p>
 <h2 id="how-to-extend-it">How to extend it</h2>
 <ul>
 <li><strong>Another database:</strong> implement <code>Store</code>. Follow the four concurrency rules in
 <a href="/docs/guides">GUIDES.md</a>.</li>
 <li><strong>Another mail provider:</strong> implement <code>Mailer</code>, or wrap a function with
 <code>MailerFunc</code> from the guides. <code>SMTPMailer</code> and <code>QueueMailer</code> are included.</li>
-<li><strong>A different second factor:</strong> WebAuthn is still out of scope. TOTP is in
-<code>totp.go</code>, with recovery codes and one challenge helper shared by every
-sign-in path.</li>
+<li><strong>A different second factor:</strong> WebAuthn is still out of scope; see
+<a href="DECISIONS.md">DECISIONS.md</a>. TOTP is in <code>totp.go</code>, with recovery codes and
+one challenge helper shared by every sign-in path.</li>
 <li><strong>Another OAuth provider:</strong> implement <code>GoogleExchanger</code> for tests, or add a
 provider-specific exchanger and a second callback route. The current service
 is deliberately Google-shaped; a provider table is a larger change.</li>
 <li><strong>A shared session store:</strong> <code>Config.Sessions</code> is a concrete <code>*SessionStore</code>.
 Changing it to an interface is the source change to make first.</li>
-<li><strong>Another page design:</strong> the HTML builders are in <code>http.go</code>; keep the CSRF
-field and the <code>no-store</code> headers.</li>
+<li><strong>Another page design:</strong> the HTML builders are in <code>http.go</code> and
+<code>http_tokens.go</code>; keep the CSRF field and the <code>no-store</code> headers.</li>
 </ul>
 
         <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/PORTING.md">Edit this page on GitHub</a></p>

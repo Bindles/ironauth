@@ -200,6 +200,8 @@ func (a *Auth) accountHTML(in *incoming, emailErr, passwordErr, totpErr string) 
 		`<button type=submit>Change password</button></form>`+
 		`<h2>Two-factor authentication</h2>`+errorBlock(totpErr)+totp+
 		`<h2>Google</h2>`+google+
+		`<h2>API tokens</h2><p class=muted>Create a bearer token for a script or another client.</p>`+
+		`<p class=links><a href="`+a.cfg.PathPrefix+`/api-tokens">Manage API tokens</a></p>`+
 		`<h2>Session</h2><form method=post action="`+a.cfg.PathPrefix+`/logout">`+csrfField(in.sess.CSRF())+
 		`<button class=secondary type=submit>Sign out</button></form>`+
 		`<p class=links><a href="`+a.cfg.AfterSignInPath+`">Continue</a></p>`)

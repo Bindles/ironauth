@@ -4,6 +4,43 @@ All notable changes to `ironauth` are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- API tokens for non-browser clients: `IssueAPIToken`, `RevokeAPIToken`,
+  `AuthenticateAPIToken` and `RequestGuard`. Only the SHA-256 digest is stored;
+  tokens expire, record their last use, and are revoked by a password change or
+  reset. An API token does not bypass a lockout.
+- Token management routes and account page: `GET {PathPrefix}/api-tokens`
+  lists the signed-in account's tokens, `POST {PathPrefix}/api-tokens` issues
+  one, and `POST {PathPrefix}/api-tokens/{id}/revoke` revokes one. HTML and JSON
+  use the same paths; every mutation checks CSRF. The raw value is shown once.
+- Login throttling now has a per-IP window as well as the per-account window.
+  The IP budget is four times the account budget, and a success clears only the
+  account key. A spray across many addresses no longer gets only one account's
+  budget. Go uses the socket peer by default; set `TrustProxyHeaders` only
+  behind a proxy that overwrites `X-Forwarded-For`/`X-Real-IP`.
+- Go auth responses now include `X-Content-Type-Options: nosniff`.
+- Rust `AuthStore` now requires `list_api_tokens`; the built-in memory and iron
+  stores implement it. A custom store must return its account's token rows
+  explicitly instead of silently showing none.
+- `Store` gains `CreateAPIToken`, `APIToken`, `ListAPITokens`, `TouchAPIToken`,
+  `DeleteAPIToken` and `SetPassword`. A custom store must keep the digest
+  unique, list only the owner's tokens, remove only the owner's token, and
+  apply the password change and the remember/API token revocation as one
+  operation.
+- [`PARITY.md`](PARITY.md) is the canonical route, JSON, throttle and header
+  contract for the Rust and Go ports. [`DECISIONS.md`](DECISIONS.md) records the
+  passkeys/WebAuthn decision as out of scope for 1.x.
+- A shared JSON conformance suite runs the token lifecycle, bad credentials and
+  the per-IP spray budget in both ports. The fixture is checked into both
+  repositories; a drift test compares the copies. See `conformance/`.
+- [`PERFORMANCE.md`](PERFORMANCE.md) publishes reproducible Argon2id, session
+  and API-token numbers with the exact commands and the security regression
+  test names.
+- The test suite covers the hashed token, guard, expiry, confirmation,
+  revocation, token management routes, CSRF, both throttle windows and the
+  shared conformance cases.
+
 ## v0.2.2 — 2026-12-10
 
 Polish patch. No API additions.

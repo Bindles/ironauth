@@ -7,7 +7,8 @@ and what was left behind.
 The port is not a line-by-line translation. Rust and Go solve different parts
 of the problem in different ways: Rust has traits, async and a typed ORM; Go has
 interfaces, `context` and `net/http`. The goal was to keep the **auth
-behaviour** and let each language hold it in its own shape.
+behaviour** and let each language hold it in its own shape. The resulting
+contract is [PARITY.md](PARITY.md); this file records how the Go side was made.
 
 ## Where it came from
 
@@ -20,16 +21,17 @@ The source of truth is the Rust auth module in
 | `error.rs` | user-facing failures | `types.go` (`Error`) |
 | `user.rs` | account row and public view | `types.go` (`User`, `PublicUser`) |
 | `token.rs` | purpose-scoped token values | `types.go`, `auth.go` |
+| `api_token.rs`, `guard.rs` | hashed API bearer tokens and the request guard | `api_token.go` |
 | `mailer.rs` | delivery seam and memory mailer | `types.go` (`Mailer`, `MemoryMailer`) |
 | `service.rs` | register, sign in, reset, confirm, lockout, magic links | `auth.go` |
-| `http.rs` | routes, CSRF, JSON/HTML replies, cookies | `http.go` |
-| `page.rs` | self-contained HTML pages | `http.go` |
+| `http.rs` | routes, CSRF, JSON/HTML replies, cookies | `http.go`, `http_tokens.go` |
+| `page.rs` | self-contained HTML pages | `http.go`, `http_tokens.go` (token page) |
 | `totp.rs` | authenticator codes, challenges and recovery codes | `totp.go` |
 | `account.rs` | email, password and Google-link changes | `account.go` |
 | `oauth.rs` | Google authorization code + PKCE | `oauth.go` |
 | `mailer.rs` | delivery seam and memory mailer | `types.go`, `mail.go` (SMTP and queue) |
 | `migration.rs` | the `auth_tokens` table | not ported; see [GUIDES.md](GUIDES.md) |
-| `tests.rs` | 45 Rust auth tests | `auth_test.go` (39 Go tests) |
+| `tests.rs` | Rust auth tests | `auth_test.go`, `features_test.go`, `api_token_test.go`, `http_tokens_test.go`, `throttle_test.go` (Go suite) |
 
 The Go port is a standalone module, `github.com/Bindles/ironauth`, so an
 application can fetch the package without a Rust toolchain or the rest of the
@@ -72,6 +74,11 @@ covered by tests:
   answers, and no account-existence signal from mail delivery.
 - **Hashed one-time tokens**: SHA-256 digests at rest, a purpose on every
   token, single use, expiry checked on consume.
+- **Hashed API tokens**: a 256-bit random bearer value stored only as its
+  SHA-256 digest, with an expiry, a last-used time, explicit revocation, a
+  `RequestGuard`, and revocation on a password change or reset. A token does
+  not bypass a lockout. Signed-in users issue, list and revoke tokens from the
+  `api-tokens` HTML page or the same JSON routes.
 - **CSRF** on every state-changing route, in the form or `X-CSRF-Token`,
   compared in constant time.
 - **Lockout**: `MaxAttempts` failures lock the account, increment
@@ -119,9 +126,8 @@ covered by tests:
 
 ## The test port
 
-The Rust auth suite has 45 tests across the service, HTTP layer, account
-editing, TOTP, OAuth and the migrations. The Go suite has 39, organised around
-the same risks:
+The Rust auth suite covers the service, HTTP layer, account editing, TOTP,
+OAuth and the migrations. The Go suite is organised around the same risks:
 
 - HTTP flows with `httptest` and a real cookie jar: register, sign in, session,
   logout, CSRF rejection.
@@ -131,7 +137,10 @@ the same risks:
 - Remember-me resume and the stale-cookie case.
 - Every Google linking rule: new account, existing password account, mismatched
   address, another account's subject, an address change, a first-login race.
-- Memory-store uniqueness and field-only updates.
+- Memory-store uniqueness and field-only updates, including the API-token
+  digest rules.
+- API-token issue, list, use, revocation, expiry, lockout, the management
+  routes and their CSRF checks, and Bearer-header parsing.
 - Session regeneration, throttle-map capacity, validation and the session
   policy.
 
@@ -143,8 +152,8 @@ part of the release check.
 
 It does not port the ORM, migrations, templates, the Rust `Auth` middleware for
 iron controllers, or the `oauth` Cargo feature boundary. It does not add
-WebAuthn, an admin UI or a multi-provider table. Those are application products
-or policy, not auth core.
+WebAuthn (see [DECISIONS.md](DECISIONS.md)), an admin UI or a multi-provider
+table. Those are application products or policy, not auth core.
 
 ## How to extend it
 
@@ -152,13 +161,13 @@ or policy, not auth core.
   [GUIDES.md](GUIDES.md).
 - **Another mail provider:** implement `Mailer`, or wrap a function with
   `MailerFunc` from the guides. `SMTPMailer` and `QueueMailer` are included.
-- **A different second factor:** WebAuthn is still out of scope. TOTP is in
-  `totp.go`, with recovery codes and one challenge helper shared by every
-  sign-in path.
+- **A different second factor:** WebAuthn is still out of scope; see
+  [DECISIONS.md](DECISIONS.md). TOTP is in `totp.go`, with recovery codes and
+  one challenge helper shared by every sign-in path.
 - **Another OAuth provider:** implement `GoogleExchanger` for tests, or add a
   provider-specific exchanger and a second callback route. The current service
   is deliberately Google-shaped; a provider table is a larger change.
 - **A shared session store:** `Config.Sessions` is a concrete `*SessionStore`.
   Changing it to an interface is the source change to make first.
-- **Another page design:** the HTML builders are in `http.go`; keep the CSRF
-  field and the `no-store` headers.
+- **Another page design:** the HTML builders are in `http.go` and
+  `http_tokens.go`; keep the CSRF field and the `no-store` headers.

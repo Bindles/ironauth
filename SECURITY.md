@@ -25,8 +25,8 @@ public disclosure.
 
 - The auth service and its state machines: registration, sign-in, reset,
   confirmation, unlock, magic links, remember-me, lockout and throttling.
-- The `net/http` handler: routing, CSRF, cookies, JSON parsing, headers and
-  session handling.
+- The `net/http` handler: routing, CSRF, cookies, JSON parsing, headers,
+  session handling and the API token management routes.
 - TOTP enrollment, the second-factor challenge, recovery codes, and the
   account email, password and Google-link changes.
 - The Google authorization-code flow and account-linking rules.

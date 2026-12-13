@@ -47,15 +47,16 @@
         <p class="lede">
           Registration, Argon2id passwords, server-side sessions, CSRF, password
           recovery, confirmation, lockout, throttling, remember-me, tracking,
-          magic links, account editing, authenticator-app two-factor and SMTP or
-          queued mail. Optional Google one-click is off by default.
+          magic links, account editing, authenticator-app two-factor, hashed API
+          tokens and SMTP or queued mail. Optional Google one-click is off by
+          default.
         </p>
         <p class="install"><span>Install</span><code>go get github.com/Bindles/ironauth/auth@v0.2.2</code></p>
         <div class="actions">
           <a class="btn" href="/docs/readme">Read the manual</a>
           <a class="btn btn-ghost" href="https://github.com/Bindles/ironauth">View source</a>
         </div>
-        <p class="hero-note">39 tests · 1 dependency · no framework, no ORM, no template engine</p>
+        <p class="hero-note">49 tests · 1 dependency · no framework, no ORM, no template engine</p>
       </div>
 
       <div class="hero-code" aria-label="Minimal Go program">
@@ -180,7 +181,7 @@
         <article class="card">
           <span class="num">07</span>
           <h3>Lockout and throttling</h3>
-          <p>Bad passwords lock the account, bump the session version and revoke remember tokens. Per-email throttling fails closed at capacity.</p>
+          <p>Bad passwords lock the account, bump the session version and revoke remember tokens. Per-account and per-IP throttling fail closed at capacity.</p>
           <p class="tagline">Generic errors, no enumeration</p>
         </article>
         <article class="card">
@@ -422,7 +423,7 @@
       <div>
         <h2>Read the code.<br>Argue with the rules.</h2>
         <p>
-          MIT licensed. One dependency. 39 tests plus the race detector. The
+          MIT licensed. One dependency. 49 tests plus the race detector. The
           manual is the README, the site is generated from it, and the Rust
           source is one link away.
         </p>

@@ -116,11 +116,11 @@ magic links use it.</li>
 <li><input disabled="" type="checkbox"> The store is durable. <code>MemoryStore</code> loses everything on restart.</li>
 <li><input disabled="" type="checkbox"> The mailer delivers. The default no-op mailer drops every message.</li>
 <li><input disabled="" type="checkbox"> The database has the unique indexes below.</li>
-<li><input disabled="" type="checkbox"> A trusted proxy sets <code>X-Forwarded-For</code>; otherwise the socket address is
-the client address.</li>
+<li><input disabled="" type="checkbox"> A trusted proxy overwrites <code>X-Forwarded-For</code>, and <code>TrustProxyHeaders</code> is
+true only on that deployment. Otherwise the socket address is used.</li>
 <li><input disabled="" type="checkbox"> One process, or sticky sessions. The included session store is in memory.</li>
 <li><input disabled="" type="checkbox"> The login, reset and magic-link routes have edge rate limits as well as
-the package&#39;s per-email throttle.</li>
+the package&#39;s per-account and per-IP login throttle.</li>
 <li><input disabled="" type="checkbox"> Logs do not contain passwords, tokens, session ids or mail bodies.</li>
 <li><input disabled="" type="checkbox"> <code>go test -race ./...</code> passes in CI.</li>
 <li><input disabled="" type="checkbox"> The mailer is monitored, and <code>QueueMailer.Close</code> runs during shutdown if
@@ -129,10 +129,10 @@ the queue is used.</li>
 <code>totp_recovery_hashes</code>; treat a dump as sensitive.</li>
 </ul>
 <h2 id="a-sql-store">A SQL store</h2>
-<p><code>Store</code> is a small interface, but four methods carry the concurrency rules:
-<code>CreateUser</code>, <code>UpdateUser</code>, <code>UpdateUserFields</code> and <code>ConsumeToken</code>. The service
-uses <code>UpdateUserFields</code> so a sign-in counter cannot overwrite a password reset
-that landed while the request was in flight.</p>
+<p><code>Store</code> is a small interface, but five methods carry the concurrency rules:
+<code>CreateUser</code>, <code>UpdateUser</code>, <code>UpdateUserFields</code>, <code>ConsumeToken</code> and
+<code>SetPassword</code>. The service uses <code>UpdateUserFields</code> so a sign-in counter cannot
+overwrite a password reset that landed while the request was in flight.</p>
 <h3 id="postgresql-schema">PostgreSQL schema</h3>
 <pre><code class="language-sql">create table auth_users (
     id                  bigserial primary key,
@@ -170,9 +170,39 @@ create table auth_tokens (
 );
 
 create index auth_tokens_user_purpose on auth_tokens (user_id, purpose);
+
+create table auth_api_tokens (
+    id           bigserial primary key,
+    user_id      bigint not null references auth_users (id) on delete cascade,
+    name         text not null default &#39;API token&#39;,
+    digest       text not null unique,
+    expires_at   timestamptz not null,
+    last_used_at timestamptz,
+    created_at   timestamptz not null,
+    updated_at   timestamptz not null
+);
+
+create index auth_api_tokens_user on auth_api_tokens (user_id);
 </code></pre>
 <p>Store every timestamp in UTC. <code>time.Time</code> values from the package are UTC
 except for values a caller supplies.</p>
+<h3 id="api-token-storage">API token storage</h3>
+<p>An API token is a bearer credential. Store the SHA-256 <code>digest</code>, never the raw
+value: the raw value is shown once, when it is issued. Keep <code>digest</code> unique and
+index <code>user_id</code>.</p>
+<ul>
+<li><code>CreateAPIToken</code> assigns <code>id</code> and must return <code>auth.ErrConflict</code> for an empty
+or duplicate digest.</li>
+<li><code>ListAPITokens(userID)</code> returns only that account&#39;s rows. The route layer
+removes the digest before it serializes them; do not return it in a list.</li>
+<li><code>DeleteAPIToken(userID, id)</code> removes the row only when both match, and reports
+whether it removed anything.</li>
+<li><code>TouchAPIToken</code> records <code>last_used_at</code>. A failed write is best effort and does
+not reject an otherwise valid token.</li>
+<li><code>SetPassword(userID, fields)</code> applies the password update and revokes the
+account&#39;s remember and API tokens. Run the update and both deletes in one
+transaction; a failed revoke must not leave a live bearer token.</li>
+</ul>
 <h3 id="consumetoken-must-be-atomic">ConsumeToken must be atomic</h3>
 <p>A reset link may only work once. In PostgreSQL, <code>DELETE ... RETURNING</code> is one
 statement:</p>
@@ -305,16 +335,17 @@ defer queue.Close()
 queue when that matters. A full queue rejects the message with an error and the
 service discards it, so monitor <code>LastError()</code> and the queue depth in production.</p>
 <h2 id="reverse-proxies-and-client-ip">Reverse proxies and client IP</h2>
-<p><code>clientIP</code> uses, in order:</p>
+<p><code>clientIP</code> uses the socket peer by default. When <code>Config.TrustProxyHeaders</code> is
+true, it uses, in order:</p>
 <ol>
 <li>the first address in <code>X-Forwarded-For</code>;</li>
 <li><code>X-Real-IP</code>;</li>
 <li>the socket peer.</li>
 </ol>
-<p>Only trust the headers behind a proxy that <strong>overwrites</strong> them. A client that
-can send its own <code>X-Forwarded-For</code> can choose the IP recorded in
-<code>current_sign_in_ip</code>. If the application is directly exposed, strip both
-headers at the edge.</p>
+<p>Only enable <code>TrustProxyHeaders</code> behind a proxy that <strong>overwrites</strong> both headers.
+A client that can send its own <code>X-Forwarded-For</code> can otherwise choose the IP
+recorded in <code>current_sign_in_ip</code> and rotate the login-throttle key. If the
+application is directly exposed, leave it false.</p>
 <h2 id="sessions-across-processes">Sessions across processes</h2>
 <p>The included <code>SessionStore</code> is an in-memory map protected by a mutex. Each
 process has its own sessions. For more than one process:</p>
@@ -459,8 +490,8 @@ are enabled and more than one process serves the account.</li>
 <li>Set <code>BaseURL</code> to the public origin. A localhost base URL mails broken links.</li>
 <li>Use a real mailer, and keep message bodies out of logs.</li>
 <li>Put a rate limit in front of <code>/auth/login</code>, <code>/auth/password/forgot</code>,
-<code>/auth/magic</code> and <code>/auth/register</code>. The per-email throttle is not a
-replacement for an edge limit.</li>
+<code>/auth/magic</code> and <code>/auth/register</code>. The per-account and per-IP throttle is
+per-process; it is not a replacement for an edge limit.</li>
 <li>Do not trust <code>X-Forwarded-For</code> unless your proxy overwrites it.</li>
 <li>Rotate the session on any privilege change. Sign-in, reset and
 <code>Regenerate</code> already do.</li>

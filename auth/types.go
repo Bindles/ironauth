@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -44,11 +45,18 @@ type Config struct {
 	MaxPasswordLength  int
 	SecureCookies      bool
 	ProtectFromForgery bool
-	SignInAfterReset   bool
-	AfterSignInPath    string
-	AfterSignOutPath   string
-	ThrottleAttempts   int
-	ThrottleWindow     time.Duration
+	// TrustProxyHeaders makes the login throttle read X-Forwarded-For and
+	// X-Real-IP. Both headers are client-controlled, so keep this false unless
+	// a reverse proxy overwrites them. The default uses the socket peer.
+	TrustProxyHeaders bool
+	SignInAfterReset  bool
+	AfterSignInPath   string
+	AfterSignOutPath  string
+	// ThrottleAttempts is the per-account login budget. A second budget for
+	// the client address is four times wider, so a shared office address is
+	// not punished like one account. Both use ThrottleWindow.
+	ThrottleAttempts int
+	ThrottleWindow   time.Duration
 
 	// TOTP controls the optional authenticator-app second factor. Enrollment
 	// is always available; a user enables it from the account page.
@@ -195,6 +203,27 @@ const (
 	PurposeRemember     = "remember"
 )
 
+// APIToken is one hashed bearer token for a non-browser client. The store
+// keeps only the SHA-256 digest; the raw value is shown once, at issue time.
+// LastUsedAt is zero until the token first authenticates a request.
+type APIToken struct {
+	ID         int64
+	UserID     int64
+	Name       string
+	Digest     string
+	ExpiresAt  time.Time
+	LastUsedAt time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// IssuedAPIToken is the result of issuing a token: the stored row and the raw
+// bearer value. Show Raw once; it cannot be recovered.
+type IssuedAPIToken struct {
+	Token APIToken
+	Raw   string
+}
+
 // Store is the persistence seam. MemoryStore is included; a SQL adapter only
 // has to implement this interface. ConsumeToken must atomically look up and
 // delete so a reset link cannot be replayed by two concurrent requests.
@@ -207,6 +236,10 @@ type Store interface {
 	// locked_at, session_version, confirmed_at, sign-in tracking, oauth_*,
 	// totp_secret, totp_enabled_at, totp_recovery_hashes).
 	UpdateUserFields(context.Context, int64, map[string]any) error
+	// SetPassword applies the named password columns and revokes the account's
+	// remember and API tokens as one operation. A store that can transact must
+	// do both writes together, so a failed revoke cannot leave a live token.
+	SetPassword(context.Context, int64, map[string]any) error
 	UserByID(context.Context, int64) (*User, error)
 	UserByEmail(context.Context, string) (*User, error)
 	// UserByOAuthSubject finds a linked provider identity by its stable
@@ -220,6 +253,20 @@ type Store interface {
 	ConsumeToken(context.Context, string, string) (*Token, error)
 	DeleteToken(context.Context, string) error
 	DeleteTokens(context.Context, int64, string) error
+
+	// CreateAPIToken stores a new API token and assigns its ID. The digest
+	// must be unique, and an empty digest is a conflict.
+	CreateAPIToken(context.Context, *APIToken) error
+	// APIToken finds a token by its SHA-256 digest.
+	APIToken(context.Context, string) (*APIToken, error)
+	// TouchAPIToken records a successful use of a token.
+	TouchAPIToken(context.Context, int64, time.Time) error
+	// DeleteAPIToken revokes one token owned by the account and reports
+	// whether it existed. A token of another account must not be removed.
+	DeleteAPIToken(context.Context, int64, int64) (bool, error)
+	// ListAPITokens returns every token for one account, oldest first. The
+	// returned rows are copies; the caller must not be able to mutate storage.
+	ListAPITokens(context.Context, int64) ([]APIToken, error)
 }
 
 // TOTPRecoveryConsumer is an optional Store extension. ConsumeTOTPRecoveryCode
@@ -234,17 +281,23 @@ type TOTPRecoveryConsumer interface {
 // MemoryStore is a concurrency-safe in-memory Store for tests, examples and
 // prototypes. Production applications should provide a durable adapter.
 type MemoryStore struct {
-	mu     sync.Mutex
-	users  map[int64]*User
-	byMail map[string]int64
-	tokens map[string]*Token
-	nextID int64
+	mu        sync.Mutex
+	users     map[int64]*User
+	byMail    map[string]int64
+	tokens    map[string]*Token
+	apiTokens map[int64]*APIToken
+	nextID    int64
 }
 
 // NewMemoryStore returns an empty store. Values are copied on every boundary,
 // so a caller cannot mutate a stored row by holding a pointer.
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{users: map[int64]*User{}, byMail: map[string]int64{}, tokens: map[string]*Token{}}
+	return &MemoryStore{
+		users:     map[int64]*User{},
+		byMail:    map[string]int64{},
+		tokens:    map[string]*Token{},
+		apiTokens: map[int64]*APIToken{},
+	}
 }
 
 func cloneUser(u *User) *User { v := *u; return &v }
@@ -295,6 +348,11 @@ func (s *MemoryStore) UpdateUser(_ context.Context, u *User) error {
 func (s *MemoryStore) UpdateUserFields(_ context.Context, id int64, fields map[string]any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.updateUserFieldsLocked(id, fields)
+}
+
+// updateUserFieldsLocked applies a field-only update. The caller holds s.mu.
+func (s *MemoryStore) updateUserFieldsLocked(id int64, fields map[string]any) error {
 	old, ok := s.users[id]
 	if !ok {
 		return ErrNotFound
@@ -371,6 +429,25 @@ func (s *MemoryStore) UpdateUserFields(_ context.Context, id int64, fields map[s
 		delete(s.byMail, old.Email)
 	}
 	s.byMail[u.Email] = id
+	return nil
+}
+
+func (s *MemoryStore) SetPassword(_ context.Context, id int64, fields map[string]any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.updateUserFieldsLocked(id, fields); err != nil {
+		return err
+	}
+	for digest, t := range s.tokens {
+		if t.UserID == id && t.Purpose == PurposeRemember {
+			delete(s.tokens, digest)
+		}
+	}
+	for tokenID, t := range s.apiTokens {
+		if t.UserID == id {
+			delete(s.apiTokens, tokenID)
+		}
+	}
 	return nil
 }
 
@@ -493,6 +570,79 @@ func (s *MemoryStore) DeleteTokens(_ context.Context, userID int64, purpose stri
 		}
 	}
 	return nil
+}
+
+func (s *MemoryStore) CreateAPIToken(_ context.Context, t *APIToken) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t.Digest == "" {
+		return ErrConflict
+	}
+	for _, existing := range s.apiTokens {
+		if existing.Digest == t.Digest {
+			return ErrConflict
+		}
+	}
+	s.nextID++
+	t.ID = s.nextID
+	now := time.Now().UTC()
+	if t.CreatedAt.IsZero() {
+		t.CreatedAt = now
+	}
+	if t.UpdatedAt.IsZero() {
+		t.UpdatedAt = now
+	}
+	token := *t
+	s.apiTokens[t.ID] = &token
+	return nil
+}
+
+func (s *MemoryStore) APIToken(_ context.Context, digest string) (*APIToken, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.apiTokens {
+		if t.Digest == digest {
+			token := *t
+			return &token, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (s *MemoryStore) TouchAPIToken(_ context.Context, id int64, usedAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.apiTokens[id]
+	if !ok {
+		return ErrNotFound
+	}
+	t.LastUsedAt = usedAt
+	t.UpdatedAt = usedAt
+	return nil
+}
+
+func (s *MemoryStore) DeleteAPIToken(_ context.Context, userID, id int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.apiTokens[id]
+	if !ok || t.UserID != userID {
+		return false, nil
+	}
+	delete(s.apiTokens, id)
+	return true, nil
+}
+
+func (s *MemoryStore) ListAPITokens(_ context.Context, userID int64) ([]APIToken, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tokens := make([]APIToken, 0)
+	for _, t := range s.apiTokens {
+		if t.UserID == userID {
+			tokens = append(tokens, *t)
+		}
+	}
+	sort.Slice(tokens, func(i, j int) bool { return tokens[i].ID < tokens[j].ID })
+	return tokens, nil
 }
 
 // Email is one outbound message. The body contains a one-time link.

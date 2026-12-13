@@ -13,11 +13,11 @@ Before the first real user:
 - [ ] The store is durable. `MemoryStore` loses everything on restart.
 - [ ] The mailer delivers. The default no-op mailer drops every message.
 - [ ] The database has the unique indexes below.
-- [ ] A trusted proxy sets `X-Forwarded-For`; otherwise the socket address is
-      the client address.
+- [ ] A trusted proxy overwrites `X-Forwarded-For`, and `TrustProxyHeaders` is
+      true only on that deployment. Otherwise the socket address is used.
 - [ ] One process, or sticky sessions. The included session store is in memory.
 - [ ] The login, reset and magic-link routes have edge rate limits as well as
-      the package's per-email throttle.
+      the package's per-account and per-IP login throttle.
 - [ ] Logs do not contain passwords, tokens, session ids or mail bodies.
 - [ ] `go test -race ./...` passes in CI.
 - [ ] The mailer is monitored, and `QueueMailer.Close` runs during shutdown if
@@ -27,10 +27,10 @@ Before the first real user:
 
 ## A SQL store
 
-`Store` is a small interface, but four methods carry the concurrency rules:
-`CreateUser`, `UpdateUser`, `UpdateUserFields` and `ConsumeToken`. The service
-uses `UpdateUserFields` so a sign-in counter cannot overwrite a password reset
-that landed while the request was in flight.
+`Store` is a small interface, but five methods carry the concurrency rules:
+`CreateUser`, `UpdateUser`, `UpdateUserFields`, `ConsumeToken` and
+`SetPassword`. The service uses `UpdateUserFields` so a sign-in counter cannot
+overwrite a password reset that landed while the request was in flight.
 
 ### PostgreSQL schema
 
@@ -71,10 +71,41 @@ create table auth_tokens (
 );
 
 create index auth_tokens_user_purpose on auth_tokens (user_id, purpose);
+
+create table auth_api_tokens (
+    id           bigserial primary key,
+    user_id      bigint not null references auth_users (id) on delete cascade,
+    name         text not null default 'API token',
+    digest       text not null unique,
+    expires_at   timestamptz not null,
+    last_used_at timestamptz,
+    created_at   timestamptz not null,
+    updated_at   timestamptz not null
+);
+
+create index auth_api_tokens_user on auth_api_tokens (user_id);
 ```
 
 Store every timestamp in UTC. `time.Time` values from the package are UTC
 except for values a caller supplies.
+
+### API token storage
+
+An API token is a bearer credential. Store the SHA-256 `digest`, never the raw
+value: the raw value is shown once, when it is issued. Keep `digest` unique and
+index `user_id`.
+
+- `CreateAPIToken` assigns `id` and must return `auth.ErrConflict` for an empty
+  or duplicate digest.
+- `ListAPITokens(userID)` returns only that account's rows. The route layer
+  removes the digest before it serializes them; do not return it in a list.
+- `DeleteAPIToken(userID, id)` removes the row only when both match, and reports
+  whether it removed anything.
+- `TouchAPIToken` records `last_used_at`. A failed write is best effort and does
+  not reject an otherwise valid token.
+- `SetPassword(userID, fields)` applies the password update and revokes the
+  account's remember and API tokens. Run the update and both deletes in one
+  transaction; a failed revoke must not leave a live bearer token.
 
 ### ConsumeToken must be atomic
 
@@ -243,16 +274,17 @@ service discards it, so monitor `LastError()` and the queue depth in production.
 
 ## Reverse proxies and client IP
 
-`clientIP` uses, in order:
+`clientIP` uses the socket peer by default. When `Config.TrustProxyHeaders` is
+true, it uses, in order:
 
 1. the first address in `X-Forwarded-For`;
 2. `X-Real-IP`;
 3. the socket peer.
 
-Only trust the headers behind a proxy that **overwrites** them. A client that
-can send its own `X-Forwarded-For` can choose the IP recorded in
-`current_sign_in_ip`. If the application is directly exposed, strip both
-headers at the edge.
+Only enable `TrustProxyHeaders` behind a proxy that **overwrites** both headers.
+A client that can send its own `X-Forwarded-For` can otherwise choose the IP
+recorded in `current_sign_in_ip` and rotate the login-throttle key. If the
+application is directly exposed, leave it false.
 
 ## Sessions across processes
 
@@ -373,8 +405,8 @@ hashed and stored as a newline-separated list. A store that implements
 - Set `BaseURL` to the public origin. A localhost base URL mails broken links.
 - Use a real mailer, and keep message bodies out of logs.
 - Put a rate limit in front of `/auth/login`, `/auth/password/forgot`,
-  `/auth/magic` and `/auth/register`. The per-email throttle is not a
-  replacement for an edge limit.
+  `/auth/magic` and `/auth/register`. The per-account and per-IP throttle is
+  per-process; it is not a replacement for an edge limit.
 - Do not trust `X-Forwarded-For` unless your proxy overwrites it.
 - Rotate the session on any privilege change. Sign-in, reset and
   `Regenerate` already do.
