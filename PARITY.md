@@ -2,7 +2,8 @@
 
 This page is the canonical contract for the Rust and Go auth implementations.
 The Rust core, the iron adapter, the Axum adapter and the Go package all follow
-it. The manuals describe each host; this page is what must stay the same.
+it, except the open TOTP gap recorded below. The manuals describe each host;
+this page is what must stay the same.
 
 The HTML markup is not a compatibility promise. The operations, routes, status
 codes, JSON field names, CSRF rules and security headers are.
@@ -28,6 +29,7 @@ codes, JSON field names, CSRF rules and security headers are.
 | Remember-me | Yes | Yes | Yes | Yes |
 | Account page and editing | Yes | Yes | Yes | Yes |
 | TOTP and recovery codes | Yes | Yes | Yes | Yes |
+| A TOTP code is one-use for sign-in, disable and recovery-code regeneration | Yes | Yes | Yes | No (open gap) |
 | Optional Google one-click | Core seam | `oauth` feature | `oauth` feature | `Config.Google` |
 | Hashed API token service | Yes | Yes | Yes | Yes |
 | API token management routes and HTML page | Yes | Yes | Yes | Yes |
@@ -39,6 +41,100 @@ codes, JSON field names, CSRF rules and security headers are.
 
 "Host-supplied" means the seam exists, not that this project ships an adapter
 for it. The Go shared session store is a known gap.
+
+## Open gap: Go accepts a TOTP code twice
+
+The contract says a valid authenticator code is one-use for sign-in, TOTP
+disable and recovery-code regeneration. Enrollment is the exception:
+`confirm_totp` verifies the enrollment code without consuming its step, so the
+first sign-in may use the same code. Rust records the step in
+`auth_totp.last_used_step` before the session starts; the store compares and
+writes it in one operation, so a restart, a second process or a concurrent
+pair cannot spend the same step twice. The five tests are
+`the_same_code_cannot_sign_in_twice`, `a_replay_costs_a_challenge_attempt`,
+`a_recovery_code_still_works_after_a_replay`,
+`two_concurrent_replays_have_one_winner` and
+`a_used_code_cannot_disable_the_second_factor` in
+`crates/iron-auth-core/tests/totp_replay.rs`.
+
+Go verifies the code with `verifyTOTP` and starts the session on `true`. It
+stores only `totp_secret`, `totp_enabled_at` and `totp_recovery_hashes` on the
+user row. `matchesTOTP` returns a bool and discards the matched step. A code
+can therefore be used again inside its ±1 step window, including for a second
+sign-in, a TOTP disable or a recovery-code regeneration.
+
+**Status: open.** The machine that found this has no Go toolchain
+(`go version` returns `command not found`), so no Go code or test was added
+and `go test` was not run. The new test cannot be shown to fail before the
+fix, as this contract requires. The gap stays open until a Go-capable
+environment lands both the code and the test.
+
+### The Go change
+
+1. Add `TOTPLastUsedStep int64` to `User`, tagged `json:"-"`; do not add it
+to `PublicUser`. Zero means no step has been used; a current step is about 59
+million, so zero is unambiguous. Reset it to zero in `BeginTOTP` and
+`DisableTOTP`, so a new secret does not inherit an old code's step.
+2. Add `ConsumeTOTPStep(ctx, userID, step int64) (bool, error)` to `Store`. It
+must set the column only when the stored value is lower than `step`, in one
+atomic operation, and return false otherwise. `MemoryStore` does it under its
+mutex; a SQL store uses
+`UPDATE auth_users SET totp_last_used_step = $1 WHERE id = $2 AND totp_last_used_step < $1`
+and checks the affected row count. The column is
+`totp_last_used_step bigint not null default 0`. Make the method required: a
+fallback read-then-write would break the one-use rule under concurrency. This
+is a breaking change for an external `Store`; ship it with a migration and a
+release note, and let a missing implementation fail to compile.
+3. Add `verifiedTOTPStep` (or return the step from `matchesTOTP`) so the
+service knows which step matched. Keep `VerifyTOTP` as the public bool wrapper.
+Add one helper, `consumeTOTPOrRecovery`, that consumes the matched step or
+falls back to a recovery code; use it in all three call sites so their behavior
+cannot drift.
+4. Call the helper in `SignInTOTP`, `DisableTOTP` and
+`RegenerateTOTPRecoveryCodes`, before the session or the account change. A used
+step is refused like a wrong code (`422`). In `SignInTOTP` it also spends one
+challenge attempt, so the fifth answer is `429`; the two account actions have
+no challenge counter. `ConfirmTOTP` keeps the plain verification: enrollment
+does not consume a step, the same as Rust.
+5. `completeSignIn` already updates named tracking fields only; do not add the
+step there. The dedicated method is the only writer that advances the step.
+`BeginTOTP` and `DisableTOTP` reset it to zero through `UpdateUserFields`; that
+reset is the only other writer. The service does not call `UpdateUser`, but a
+custom store must not let a stale whole-row save lower the step, or the guard
+can be reopened; say this in the store contract. If the host cannot guarantee
+that, put the step in a separate `auth_totp` row, as Rust does.
+6. Update `MemoryStore`, the SQL schema and checklist in `GUIDES.md`, the
+store contract and the `UpdateUserFields` field list in `README.md`, and the
+matching comment in `types.go`. The reset field must be in the allowed list;
+the advance is not.
+7. Add tests:
+   - `TestTOTPSignInCodeIsOneUse`: enroll, sign in with a code, start a second
+     challenge, present the same code: `422`, no session. This test fails
+     before the change.
+   - `TestReplayedTOTPCostsAnAttempt`: repeat the replay five times; the fifth
+     answer is `429`.
+   - `TestUsedTOTPCodeCannotDisableOrRegenerate`: a used sign-in code is
+     refused for `DisableTOTP` and `RegenerateTOTPRecoveryCodes`, and the
+     factor is still on.
+   - `TestTOTPRecoveryCodeWorksAfterAReplay`: after a code is used once,
+     replay it (refused), then use an unused recovery code; it starts the
+     session. This mirrors `a_recovery_code_still_works_after_a_replay`.
+   - `TestTOTPStepResetsOnReenroll`: sign in with a code, disable with an
+     unused recovery code, re-enroll and confirm with a code at the same clock
+     step, then sign in with that code. It must succeed. Without the reset on
+     disable, the old step would refuse it.
+   - `TestConcurrentTOTPReplaysHaveOneWinner`: two goroutines with separate
+     sessions and the same code; exactly one session starts.
+   - A store test: an older or equal step returns false, a newer step returns
+     true, and a missing user returns false.
+   Use `Config.Now` for a fixed clock. Advance it by one period between
+   independent sign-ins, or generate a code for the next step within the ±1
+   window. The test and `enableTOTP` call `time.Now()` directly, so a
+   fixed-clock test must generate its codes from the same clock (or accept a
+   `time.Time`).
+   `TestTOTPChallengeCoversPasswordMagicAndGoogle` signs in three times with
+   codes generated at the same `time.Now()`; it must advance the clock between
+   those steps or it will fail after the guard.
 
 ## Routes
 
