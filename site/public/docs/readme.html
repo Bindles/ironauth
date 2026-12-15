@@ -6,12 +6,12 @@
   <title>The manual — ironauth</title>
   <meta name="description" content="The complete ironauth manual: install, quick start, service API, routes, config, store and mailer rules, sessions, CSRF, Google auth, account editing, TOTP, the security model and the release scope.">
   <meta name="theme-color" content="#0b0f0e">
-  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/readme">
+  <link rel="canonical" href="https://ironauth.freebuff.site/docs/readme">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="ironauth">
   <meta property="og:title" content="The manual — ironauth">
   <meta property="og:description" content="The complete ironauth manual: install, quick start, service API, routes, config, store and mailer rules, sessions, CSRF, Google auth, account editing, TOTP, the security model and the release scope.">
-  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/readme">
+  <meta property="og:url" content="https://ironauth.freebuff.site/docs/readme">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -64,6 +64,18 @@
           <a href="/docs/rust">
             <span>Rust port</span>
             <small>The original</small>
+          </a>
+          <a href="/docs/parity">
+            <span>Parity</span>
+            <small>The Rust and Go contract</small>
+          </a>
+          <a href="/docs/performance">
+            <span>Performance</span>
+            <small>Measured, not asserted</small>
+          </a>
+          <a href="/docs/decisions">
+            <span>Decisions</span>
+            <small>The decision log</small>
           </a>
           <a href="/docs/blog">
             <span>Blog</span>
@@ -123,11 +135,11 @@ them, and SMTP or queued mail. Optional Google one-click auth is off by default.
 template engine.</p>
 <p>The Rust original lives in <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>iron::auth</code></a>.
 The two implementations share a route and security contract, not a database or
-source code. Read the <a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">Rust vs Go comparison</a>
+source code. Read the <a href="https://iron.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">Rust vs Go comparison</a>
 before choosing or moving between them. The canonical contract, including the
-token routes and throttle budgets, is <a href="PARITY.md">PARITY.md</a>. Measured auth
+token routes and throttle budgets, is <a href="/docs/parity">PARITY.md</a>. Measured auth
 numbers and the commands that reproduce them are in
-<a href="PERFORMANCE.md">PERFORMANCE.md</a>.</p>
+<a href="/docs/performance">PERFORMANCE.md</a>.</p>
 <ul>
 <li><strong>Version:</strong> v0.2.2</li>
 <li><strong>Go:</strong> 1.23 or newer</li>
@@ -807,14 +819,14 @@ not mocks of the HTTP layer.</p>
 <li><a href="/docs/tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>
 <li><a href="/docs/guides"><code>GUIDES.md</code></a> — production store, mailer, proxy, API and testing
 guides.</li>
-<li><a href="PARITY.md"><code>PARITY.md</code></a> — the canonical route, JSON, throttle and header
+<li><a href="/docs/parity"><code>PARITY.md</code></a> — the canonical route, JSON, throttle and header
 contract shared with the Rust ports.</li>
-<li><a href="DECISIONS.md"><code>DECISIONS.md</code></a> — the passkeys/WebAuthn decision record.</li>
+<li><a href="/docs/decisions"><code>DECISIONS.md</code></a> — the passkeys/WebAuthn decision record.</li>
 <li><a href="/docs/porting"><code>PORTING.md</code></a> — how the Go port was made and what it keeps from
 the Rust implementation.</li>
 <li><a href="/docs/blog"><code>BLOG.md</code></a> — a blog post on why the port exists and what it costs.</li>
 <li><a href="/docs/rust"><code>RUST.md</code></a> — the Rust implementation this port came from.</li>
-<li><a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">Rust vs Go</a> — the full comparison.</li>
+<li><a href="https://iron.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">Rust vs Go</a> — the full comparison.</li>
 </ul>
 <h2 id="scope-for-this-release">Scope for this release</h2>
 <p>This release covers the common Devise surface for one application:
@@ -823,7 +835,7 @@ recovery, confirmation, lockout, throttling, remember-me, tracking, magic
 links, optional Google, account email and password editing, TOTP with recovery
 codes, hashed API tokens with issue/list/revoke routes, and SMTP or queued mail.</p>
 <p>These are deliberately out of scope, not unfinished: WebAuthn/passkeys (see
-<a href="DECISIONS.md">DECISIONS.md</a>), an administrator UI, a provider table beyond
+<a href="/docs/decisions">DECISIONS.md</a>), an administrator UI, a provider table beyond
 Google, durable SQL or session adapters, and durable background jobs. The <code>Store</code>, <code>Mailer</code>, <code>GoogleExchanger</code>
 and <code>SessionStore</code> seams are where an application adds them. The HTML pages are
 deliberately plain; they are a working surface, not a design system.</p>
@@ -833,7 +845,7 @@ deliberately plain; they are a working surface, not a design system.</p>
 <li>Issues: <a href="https://github.com/Bindles/ironauth/issues" target="_blank" rel="noreferrer">https://github.com/Bindles/ironauth/issues</a></li>
 <li>Changelog: <a href="/docs/changelog"><code>CHANGELOG.md</code></a></li>
 <li>Security: <a href="/docs/security"><code>SECURITY.md</code></a></li>
-<li>Website: <a href="https://ironauth-oa2pif.freebuff.site/" target="_blank" rel="noreferrer">https://ironauth-oa2pif.freebuff.site/</a></li>
+<li>Website: <a href="https://ironauth.freebuff.site/" target="_blank" rel="noreferrer">https://ironauth.freebuff.site/</a></li>
 </ul>
 <h2 id="license">License</h2>
 <p>MIT. See <a href="/docs/license"><code>LICENSE</code></a>.</p>

@@ -6,12 +6,12 @@
   <title>Changelog — ironauth</title>
   <meta name="description" content="The release history of ironauth, starting with the standalone releases.">
   <meta name="theme-color" content="#0b0f0e">
-  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/changelog">
+  <link rel="canonical" href="https://ironauth.freebuff.site/docs/changelog">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="ironauth">
   <meta property="og:title" content="Changelog — ironauth">
   <meta property="og:description" content="The release history of ironauth, starting with the standalone releases.">
-  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/changelog">
+  <meta property="og:url" content="https://ironauth.freebuff.site/docs/changelog">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -64,6 +64,18 @@
           <a href="/docs/rust">
             <span>Rust port</span>
             <small>The original</small>
+          </a>
+          <a href="/docs/parity">
+            <span>Parity</span>
+            <small>The Rust and Go contract</small>
+          </a>
+          <a href="/docs/performance">
+            <span>Performance</span>
+            <small>Measured, not asserted</small>
+          </a>
+          <a href="/docs/decisions">
+            <span>Decisions</span>
+            <small>The decision log</small>
           </a>
           <a href="/docs/blog">
             <span>Blog</span>
@@ -129,13 +141,13 @@ explicitly instead of silently showing none.</li>
 unique, list only the owner&#39;s tokens, remove only the owner&#39;s token, and
 apply the password change and the remember/API token revocation as one
 operation.</li>
-<li><a href="PARITY.md"><code>PARITY.md</code></a> is the canonical route, JSON, throttle and header
-contract for the Rust and Go ports. <a href="DECISIONS.md"><code>DECISIONS.md</code></a> records the
+<li><a href="/docs/parity"><code>PARITY.md</code></a> is the canonical route, JSON, throttle and header
+contract for the Rust and Go ports. <a href="/docs/decisions"><code>DECISIONS.md</code></a> records the
 passkeys/WebAuthn decision as out of scope for 1.x.</li>
 <li>A shared JSON conformance suite runs the token lifecycle, bad credentials and
 the per-IP spray budget in both the Rust core and this port. The fixture is checked into both
 repositories; a drift test compares the copies. See <code>conformance/</code>.</li>
-<li><a href="PERFORMANCE.md"><code>PERFORMANCE.md</code></a> publishes reproducible Argon2id, session
+<li><a href="/docs/performance"><code>PERFORMANCE.md</code></a> publishes reproducible Argon2id, session
 and API-token numbers with the exact commands and the security regression
 test names.</li>
 <li>The test suite covers the hashed token, guard, expiry, confirmation,

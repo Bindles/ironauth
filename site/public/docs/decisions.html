@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decisions — ironauth</title>
+  <meta name="description" content="The decision log: what was chosen, what was rejected and why, including passkeys, WebAuthn and the provider table.">
+  <meta name="theme-color" content="#0b0f0e">
+  <link rel="canonical" href="https://ironauth.freebuff.site/docs/decisions">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="ironauth">
+  <meta property="og:title" content="Decisions — ironauth">
+  <meta property="og:description" content="The decision log: what was chosen, what was rejected and why, including passkeys, WebAuthn and the provider table.">
+  <meta property="og:url" content="https://ironauth.freebuff.site/docs/decisions">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="ironauth home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#why">Why</a>
+      <a href="/#features">What you get</a>
+      <a href="/#rust">Rust port</a>
+      <a href="/#quickstart">Quick start</a>
+      <a href="/#scope">Scope</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+    <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/ironauth">GitHub</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>Manual</span>
+            <small>The complete surface</small>
+          </a>
+          <a href="/docs/tutorial">
+            <span>Tutorial</span>
+            <small>A Go app in 15 minutes</small>
+          </a>
+          <a href="/docs/guides">
+            <span>Guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Creation record</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/rust">
+            <span>Rust port</span>
+            <small>The original</small>
+          </a>
+          <a href="/docs/parity">
+            <span>Parity</span>
+            <small>The Rust and Go contract</small>
+          </a>
+          <a href="/docs/performance">
+            <span>Performance</span>
+            <small>Measured, not asserted</small>
+          </a>
+          <a href="/docs/decisions" aria-current="page" class="is-active">
+            <span>Decisions</span>
+            <small>The decision log</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/google">
+            <span>Google setup</span>
+            <small>Free, optional</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>v0.2.2</small>
+          </a>
+          <a href="/docs/security">
+            <span>Security</span>
+            <small>Report a problem</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#adr-001-passkeys-and-webauthn-are-out-of-scope-for-1x">ADR-001: Passkeys and WebAuthn are out of scope for 1.x</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Decisions · v0.2.2</p>
+<h1 id="decisions">Decisions</h1>
+<p>Architecture decisions for the shared auth surface. Each record is short on
+purpose: it names the decision, the reason, and what would make the team revisit
+it. &quot;Accepted&quot; means the current code and docs follow it.</p>
+<h2 id="adr-001-passkeys-and-webauthn-are-out-of-scope-for-1x">ADR-001: Passkeys and WebAuthn are out of scope for 1.x</h2>
+<ul>
+<li><strong>Status:</strong> Accepted</li>
+<li><strong>Date:</strong> 2026-12-11</li>
+<li><strong>Applies to:</strong> <code>iron-auth-core</code>, <code>iron::auth</code>, <code>iron-auth-axum</code> and the Go
+<code>github.com/Bindles/ironauth/auth</code> package.</li>
+</ul>
+<h3 id="context">Context</h3>
+<p>Both ports support a second factor: TOTP with one-time recovery codes. Users
+and application authors have asked for passkeys, and browsers now expose
+WebAuthn on most platforms. &quot;Devise-shaped&quot; does not by itself require
+WebAuthn, but a modern auth layer is expected to have an answer for it.</p>
+<p>The question is not whether WebAuthn is good. It is whether this project can
+ship it in 1.x without weakening the properties the current second factor
+already has. It cannot yet.</p>
+<h3 id="decision">Decision</h3>
+<p>Passkeys and WebAuthn are <strong>explicitly out of scope for 1.x</strong>. This release
+does not register credentials, store credential public keys, issue WebAuthn
+challenges, or authenticate with an authenticator. There is no hidden or
+experimental WebAuthn endpoint.</p>
+<p>TOTP plus recovery codes remain the supported second factor. The existing TOTP
+challenge applies after password, magic-link and Google sign-in; a remember
+cookie never skips it. An email reset can change the password before a TOTP
+challenge, but it does not create an authenticated session: when TOTP is on,
+sign-in still requires the code. Recovery codes remain the supported path for
+a lost authenticator.</p>
+<h3 id="threat-model">Threat model</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>TOTP today</th>
+<th>What WebAuthn would change</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Phishing</td>
+<td>A real-time relay can ask for a code and use it before it expires.</td>
+<td>An origin-bound credential refuses a look-alike origin. This is the main security gain.</td>
+</tr>
+<tr>
+<td>Credential theft at rest</td>
+<td>The TOTP secret is in the user row; a database dump can generate codes.</td>
+<td>The private key stays in the authenticator; the server stores only a public key.</td>
+</tr>
+<tr>
+<td>Session theft</td>
+<td>Unchanged: a stolen session cookie is still a session.</td>
+<td>Unchanged. WebAuthn protects the sign-in ceremony, not the session.</td>
+</tr>
+<tr>
+<td>Recovery</td>
+<td>Recovery codes are one-use digests; losing them needs support.</td>
+<td>Losing every device needs a recovery design, or the account is lost. A weak recovery path can undo the phishing resistance.</td>
+</tr>
+<tr>
+<td>Device loss or sync</td>
+<td>A new authenticator needs the TOTP secret again.</td>
+<td>Platform sync can help, but recovery and multi-device enrollment become product decisions.</td>
+</tr>
+<tr>
+<td>Origin and RP ID</td>
+<td>None.</td>
+<td>Requires HTTPS (or localhost), a stable RP ID, and careful handling of subdomains and origin changes. A wrong RP ID makes every credential unusable.</td>
+</tr>
+<tr>
+<td>Attestation and policy</td>
+<td>None.</td>
+<td>Attestation formats, user verification, resident keys and enterprise policies add configuration and failure modes.</td>
+</tr>
+<tr>
+<td>Replay</td>
+<td>TOTP uses short time steps and a challenge attempt budget.</td>
+<td>Challenges must be single-use, expiring and bound to the session and RP ID. A replay bug is a full bypass.</td>
+</tr>
+</tbody></table></div>
+<p>The phishing gain is real, but it is not a drop-in addition. A partial
+implementation would be worse than no implementation: users would believe the
+account is phishing-resistant while the recovery path still accepts a password
+and an email code.</p>
+<h3 id="why-totp-stays">Why TOTP stays</h3>
+<ul>
+<li>It is implemented, tested and available in both ports under the same rules.</li>
+<li>It has a recovery path that does not require an administrator or a second
+device.</li>
+<li>It works without JavaScript, a platform authenticator or a secure-context
+deployment.</li>
+<li>It keeps the two ports on one contract. Adding WebAuthn to only one runtime
+would break the parity promise.</li>
+</ul>
+<p>TOTP is not phishing-resistant. The docs say so; this decision does not pretend
+otherwise.</p>
+<h3 id="revisit-triggers">Revisit triggers</h3>
+<p>Revisit this record when all of these are true, not before:</p>
+<ol>
+<li><strong>Concrete demand:</strong> at least two applications ask for passkeys with a
+deployment that can use them, not only a feature-list request.</li>
+<li><strong>Owner:</strong> a maintainer has shipped WebAuthn in production and can own the
+ceremonies, credential storage and browser interoperability.</li>
+<li><strong>Recovery design:</strong> there is a reviewed recovery path that does not let an
+email reset silently bypass the second factor, including a plan for lost
+devices and account lockout.</li>
+<li><strong>Both ports:</strong> the contract, schema and tests are designed for the Rust core
+and Go together. A one-port launch is not a parity release.</li>
+<li><strong>Conformance:</strong> shared vectors cover registration, authentication, replay,
+wrong RP ID, user-verification policy, credential deletion and recovery. A
+new case must fail both ports until it is fixed.</li>
+<li><strong>Security review:</strong> an independent review of the ceremony and recovery
+design has closed its findings.</li>
+</ol>
+<p>Until then, this project says &quot;no passkeys&quot; plainly. A half-supported second
+factor is a security claim the code cannot back.</p>
+
+        <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/DECISIONS.md">Edit this page on GitHub</a></p>
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/performance"><span>Previous</span>Performance</a>
+<a class="doc-pager-next" href="/docs/blog"><span>Next</span>Blog →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </div>
+    <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
+  </footer>
+</body>
+</html>

@@ -12,7 +12,7 @@ template engine.
 
 The Rust original lives in [`iron::auth`](https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/).
 The two implementations share a route and security contract, not a database or
-source code. Read the [Rust vs Go comparison](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports)
+source code. Read the [Rust vs Go comparison](https://iron.freebuff.site/docs/auth-ports)
 before choosing or moving between them. The canonical contract, including the
 token routes and throttle budgets, is [PARITY.md](PARITY.md). Measured auth
 numbers and the commands that reproduce them are in
@@ -552,7 +552,7 @@ not mocks of the HTTP layer.
   the Rust implementation.
 - [`BLOG.md`](BLOG.md) — a blog post on why the port exists and what it costs.
 - [`RUST.md`](RUST.md) — the Rust implementation this port came from.
-- [Rust vs Go](https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports) — the full comparison.
+- [Rust vs Go](https://iron.freebuff.site/docs/auth-ports) — the full comparison.
 
 ## Scope for this release
 
@@ -574,7 +574,7 @@ deliberately plain; they are a working surface, not a design system.
 - Issues: <https://github.com/Bindles/ironauth/issues>
 - Changelog: [`CHANGELOG.md`](CHANGELOG.md)
 - Security: [`SECURITY.md`](SECURITY.md)
-- Website: <https://ironauth-oa2pif.freebuff.site/>
+- Website: <https://ironauth.freebuff.site/>
 
 ## License
 

@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The parity contract — ironauth</title>
+  <meta name="description" content="The canonical route, JSON, throttle and header contract shared by the Rust and Go ports, and the differences that remain.">
+  <meta name="theme-color" content="#0b0f0e">
+  <link rel="canonical" href="https://ironauth.freebuff.site/docs/parity">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="ironauth">
+  <meta property="og:title" content="The parity contract — ironauth">
+  <meta property="og:description" content="The canonical route, JSON, throttle and header contract shared by the Rust and Go ports, and the differences that remain.">
+  <meta property="og:url" content="https://ironauth.freebuff.site/docs/parity">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="ironauth home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#why">Why</a>
+      <a href="/#features">What you get</a>
+      <a href="/#rust">Rust port</a>
+      <a href="/#quickstart">Quick start</a>
+      <a href="/#scope">Scope</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+    <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/ironauth">GitHub</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>Manual</span>
+            <small>The complete surface</small>
+          </a>
+          <a href="/docs/tutorial">
+            <span>Tutorial</span>
+            <small>A Go app in 15 minutes</small>
+          </a>
+          <a href="/docs/guides">
+            <span>Guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Creation record</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/rust">
+            <span>Rust port</span>
+            <small>The original</small>
+          </a>
+          <a href="/docs/parity" aria-current="page" class="is-active">
+            <span>Parity</span>
+            <small>The Rust and Go contract</small>
+          </a>
+          <a href="/docs/performance">
+            <span>Performance</span>
+            <small>Measured, not asserted</small>
+          </a>
+          <a href="/docs/decisions">
+            <span>Decisions</span>
+            <small>The decision log</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/google">
+            <span>Google setup</span>
+            <small>Free, optional</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>v0.2.2</small>
+          </a>
+          <a href="/docs/security">
+            <span>Security</span>
+            <small>Report a problem</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#implementations">Implementations</a></li>
+              <li><a href="#feature-matrix">Feature matrix</a></li>
+              <li><a href="#open-gap-go-accepts-a-totp-code-twice">Open gap: Go accepts a TOTP code twice</a></li>
+              <li><a href="#routes">Routes</a></li>
+              <li><a href="#token-request-and-response-data">Token request and response data</a></li>
+              <li><a href="#csrf-and-errors">CSRF and errors</a></li>
+              <li><a href="#login-throttle">Login throttle</a></li>
+              <li><a href="#headers-cookies-and-limits">Headers, cookies and limits</a></li>
+              <li><a href="#known-intentional-differences">Known intentional differences</a></li>
+              <li><a href="#how-to-verify">How to verify</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Parity · v0.2.2</p>
+<h1 id="the-port-contract">The port contract</h1>
+<p>This page is the canonical contract for the Rust and Go auth implementations.
+The Rust core, the iron adapter, the Axum adapter and the Go package all follow
+it, except the open TOTP gap recorded below. The manuals describe each host;
+this page is what must stay the same.</p>
+<p>The HTML markup is not a compatibility promise. The operations, routes, status
+codes, JSON field names, CSRF rules and security headers are.</p>
+<h2 id="implementations">Implementations</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>What it is</th>
+<th>Session owner</th>
+<th>Persistence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iron-auth-core</code></td>
+<td>Framework-neutral service and neutral HTTP dispatch</td>
+<td>Host <code>Session</code> trait</td>
+<td>Host <code>AuthStore</code> trait</td>
+</tr>
+<tr>
+<td><code>iron::auth</code></td>
+<td>iron adapter over the core</td>
+<td>iron <code>SessionStore</code></td>
+<td>iron <code>Database</code> and <code>AuthStore</code></td>
+</tr>
+<tr>
+<td><code>iron-auth-axum</code></td>
+<td>Axum adapter over the core</td>
+<td><code>tower-sessions</code></td>
+<td>Host <code>AuthStore</code></td>
+</tr>
+<tr>
+<td>Go <code>auth</code></td>
+<td>Standalone <code>net/http</code> handler and service</td>
+<td>Included in-memory <code>SessionStore</code></td>
+<td>Host <code>Store</code>; <code>MemoryStore</code> included</td>
+</tr>
+</tbody></table></div>
+<h2 id="feature-matrix">Feature matrix</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Rust core</th>
+<th>iron adapter</th>
+<th>Axum adapter</th>
+<th>Go</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Registration, sign-in, sign-out</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Server-side sessions and rotation</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>CSRF on state-changing routes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Reset, confirmation, unlock</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Magic links</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Remember-me</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Account page and editing</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>TOTP and recovery codes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>A TOTP code is one-use for sign-in, disable and recovery-code regeneration</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>No (open gap)</td>
+</tr>
+<tr>
+<td>Optional Google one-click</td>
+<td>Core seam</td>
+<td><code>oauth</code> feature</td>
+<td><code>oauth</code> feature</td>
+<td><code>Config.Google</code></td>
+</tr>
+<tr>
+<td>Hashed API token service</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>API token management routes and HTML page</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Per-account login throttle</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Per-IP login throttle</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Mail delivery</td>
+<td><code>Mailer</code> trait</td>
+<td><code>iron-mail</code></td>
+<td>Host <code>Mailer</code></td>
+<td>Built-in SMTP and bounded queue</td>
+</tr>
+<tr>
+<td>Schema migrations</td>
+<td>Exported schema data</td>
+<td><code>install_auth</code> migrations</td>
+<td>Host-owned</td>
+<td>Application-owned</td>
+</tr>
+<tr>
+<td>Shared session store across processes</td>
+<td>Host-supplied</td>
+<td>Host-supplied</td>
+<td>Host-supplied</td>
+<td>Not shipped; <code>SessionStore</code> is in memory</td>
+</tr>
+</tbody></table></div>
+<p>&quot;Host-supplied&quot; means the seam exists, not that this project ships an adapter
+for it. The Go shared session store is a known gap.</p>
+<h2 id="open-gap-go-accepts-a-totp-code-twice">Open gap: Go accepts a TOTP code twice</h2>
+<p>The contract says a valid authenticator code is one-use for sign-in, TOTP
+disable and recovery-code regeneration. Enrollment is the exception:
+<code>confirm_totp</code> verifies the enrollment code without consuming its step, so the
+first sign-in may use the same code. Rust records the step in
+<code>auth_totp.last_used_step</code> before the session starts; the store compares and
+writes it in one operation, so a restart, a second process or a concurrent
+pair cannot spend the same step twice. The five tests are
+<code>the_same_code_cannot_sign_in_twice</code>, <code>a_replay_costs_a_challenge_attempt</code>,
+<code>a_recovery_code_still_works_after_a_replay</code>,
+<code>two_concurrent_replays_have_one_winner</code> and
+<code>a_used_code_cannot_disable_the_second_factor</code> in
+<code>crates/iron-auth-core/tests/totp_replay.rs</code>.</p>
+<p>Go verifies the code with <code>verifyTOTP</code> and starts the session on <code>true</code>. It
+stores only <code>totp_secret</code>, <code>totp_enabled_at</code> and <code>totp_recovery_hashes</code> on the
+user row. <code>matchesTOTP</code> returns a bool and discards the matched step. A code
+can therefore be used again inside its ±1 step window, including for a second
+sign-in, a TOTP disable or a recovery-code regeneration.</p>
+<p><strong>Status: open.</strong> The machine that found this has no Go toolchain
+(<code>go version</code> returns <code>command not found</code>), so no Go code or test was added
+and <code>go test</code> was not run. The new test cannot be shown to fail before the
+fix, as this contract requires. The gap stays open until a Go-capable
+environment lands both the code and the test.</p>
+<h3 id="the-go-change">The Go change</h3>
+<ol>
+<li>Add <code>TOTPLastUsedStep int64</code> to <code>User</code>, tagged <code>json:&quot;-&quot;</code>; do not add it
+to <code>PublicUser</code>. Zero means no step has been used; a current step is about 59
+million, so zero is unambiguous. Reset it to zero in <code>BeginTOTP</code> and
+<code>DisableTOTP</code>, so a new secret does not inherit an old code&#39;s step.</li>
+<li>Add <code>ConsumeTOTPStep(ctx, userID, step int64) (bool, error)</code> to <code>Store</code>. It
+must set the column only when the stored value is lower than <code>step</code>, in one
+atomic operation, and return false otherwise. <code>MemoryStore</code> does it under its
+mutex; a SQL store uses
+<code>UPDATE auth_users SET totp_last_used_step = $1 WHERE id = $2 AND totp_last_used_step &lt; $1</code>
+and checks the affected row count. The column is
+<code>totp_last_used_step bigint not null default 0</code>. Make the method required: a
+fallback read-then-write would break the one-use rule under concurrency. This
+is a breaking change for an external <code>Store</code>; ship it with a migration and a
+release note, and let a missing implementation fail to compile.</li>
+<li>Add <code>verifiedTOTPStep</code> (or return the step from <code>matchesTOTP</code>) so the
+service knows which step matched. Keep <code>VerifyTOTP</code> as the public bool wrapper.
+Add one helper, <code>consumeTOTPOrRecovery</code>, that consumes the matched step or
+falls back to a recovery code; use it in all three call sites so their behavior
+cannot drift.</li>
+<li>Call the helper in <code>SignInTOTP</code>, <code>DisableTOTP</code> and
+<code>RegenerateTOTPRecoveryCodes</code>, before the session or the account change. A used
+step is refused like a wrong code (<code>422</code>). In <code>SignInTOTP</code> it also spends one
+challenge attempt, so the fifth answer is <code>429</code>; the two account actions have
+no challenge counter. <code>ConfirmTOTP</code> keeps the plain verification: enrollment
+does not consume a step, the same as Rust.</li>
+<li><code>completeSignIn</code> already updates named tracking fields only; do not add the
+step there. The dedicated method is the only writer that advances the step.
+<code>BeginTOTP</code> and <code>DisableTOTP</code> reset it to zero through <code>UpdateUserFields</code>; that
+reset is the only other writer. The service does not call <code>UpdateUser</code>, but a
+custom store must not let a stale whole-row save lower the step, or the guard
+can be reopened; say this in the store contract. If the host cannot guarantee
+that, put the step in a separate <code>auth_totp</code> row, as Rust does.</li>
+<li>Update <code>MemoryStore</code>, the SQL schema and checklist in <code>GUIDES.md</code>, the
+store contract and the <code>UpdateUserFields</code> field list in <code>README.md</code>, and the
+matching comment in <code>types.go</code>. The reset field must be in the allowed list;
+the advance is not.</li>
+<li>Add tests:<ul>
+<li><code>TestTOTPSignInCodeIsOneUse</code>: enroll, sign in with a code, start a second
+challenge, present the same code: <code>422</code>, no session. This test fails
+before the change.</li>
+<li><code>TestReplayedTOTPCostsAnAttempt</code>: repeat the replay five times; the fifth
+answer is <code>429</code>.</li>
+<li><code>TestUsedTOTPCodeCannotDisableOrRegenerate</code>: a used sign-in code is
+refused for <code>DisableTOTP</code> and <code>RegenerateTOTPRecoveryCodes</code>, and the
+factor is still on.</li>
+<li><code>TestTOTPRecoveryCodeWorksAfterAReplay</code>: after a code is used once,
+replay it (refused), then use an unused recovery code; it starts the
+session. This mirrors <code>a_recovery_code_still_works_after_a_replay</code>.</li>
+<li><code>TestTOTPStepResetsOnReenroll</code>: sign in with a code, disable with an
+unused recovery code, re-enroll and confirm with a code at the same clock
+step, then sign in with that code. It must succeed. Without the reset on
+disable, the old step would refuse it.</li>
+<li><code>TestConcurrentTOTPReplaysHaveOneWinner</code>: two goroutines with separate
+sessions and the same code; exactly one session starts.</li>
+<li>A store test: an older or equal step returns false, a newer step returns
+true, and a missing user returns false.
+Use <code>Config.Now</code> for a fixed clock. Advance it by one period between
+independent sign-ins, or generate a code for the next step within the ±1
+window. The test and <code>enableTOTP</code> call <code>time.Now()</code> directly, so a
+fixed-clock test must generate its codes from the same clock (or accept a
+<code>time.Time</code>).
+<code>TestTOTPChallengeCoversPasswordMagicAndGoogle</code> signs in three times with
+codes generated at the same <code>time.Now()</code>; it must advance the clock between
+those steps or it will fail after the guard.</li>
+</ul>
+</li>
+</ol>
+<h2 id="routes">Routes</h2>
+<p>All paths are relative to <code>PathPrefix</code> (default <code>/auth</code>). HTML is the default.
+A request is JSON when it sends <code>Accept: application/json</code> or a JSON body with
+<code>Content-Type: application/json</code>. Rust also accepts <code>?format=json</code>; Go does
+not.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Purpose</th>
+<th>Success</th>
+<th>JSON</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>GET</code></td>
+<td><code>/api-tokens</code></td>
+<td>Token page, or the account&#39;s token list</td>
+<td><code>200</code>; signed-out HTML redirects <code>303</code> to <code>/login</code></td>
+<td><code>200</code>; signed-out <code>401</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api-tokens</code></td>
+<td>Issue a token for the signed-in account</td>
+<td><code>201</code></td>
+<td><code>201</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api-tokens/{id}/revoke</code></td>
+<td>Revoke one token owned by the signed-in account</td>
+<td><code>200</code>; HTML redirects <code>303</code> back to the list</td>
+<td><code>200</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/login</code></td>
+<td>Sign-in page</td>
+<td><code>200</code></td>
+<td>HTML</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/login</code></td>
+<td>Sign in</td>
+<td><code>303</code></td>
+<td><code>200</code></td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/register</code></td>
+<td>Register</td>
+<td><code>200</code> / <code>201</code> or <code>303</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/logout</code></td>
+<td>Destroy the session and remember cookie</td>
+<td><code>303</code></td>
+<td><code>200</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/session</code></td>
+<td>Current user and CSRF token</td>
+<td><code>200</code></td>
+<td><code>200</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/account</code></td>
+<td>Account page</td>
+<td><code>200</code>; signed-out redirects <code>303</code></td>
+<td><code>200</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/account/email</code>, <code>/account/password</code></td>
+<td>Edit the account</td>
+<td><code>303</code> or <code>200</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/account/totp/*</code></td>
+<td>Enroll, confirm, disable or replace recovery codes</td>
+<td><code>200</code> or <code>303</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/totp</code></td>
+<td>Second-factor challenge</td>
+<td><code>200</code> / <code>303</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/password/forgot</code>, <code>/password/reset</code></td>
+<td>Password recovery</td>
+<td><code>200</code> / <code>303</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>GET</code>, <code>POST</code></td>
+<td><code>/confirmation</code>, <code>/unlock</code>, <code>/magic</code></td>
+<td>Confirmation, unlock and magic links</td>
+<td><code>200</code> / <code>303</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/oauth/google/start</code>, <code>/oauth/google/callback</code></td>
+<td>Optional Google flow</td>
+<td><code>303</code></td>
+<td>No</td>
+</tr>
+</tbody></table></div>
+<p>Token route failures:</p>
+<ul>
+<li>Missing or wrong CSRF: <code>403</code>.</li>
+<li>Signed-out JSON request: <code>401</code> with the usual error envelope.</li>
+<li>Signed-out HTML request: <code>303</code> to <code>/login</code>.</li>
+<li>Unknown token id, or a token owned by another account: <code>404</code>. A caller cannot
+use the response to discover another account&#39;s token ids.</li>
+<li>An expiry outside 1 to 3650 days: <code>422</code> with a field error. An empty or
+missing value defaults to 30 days.</li>
+</ul>
+<p>Unknown methods on a known path return <code>405</code>; unknown paths return <code>404</code>.</p>
+<h2 id="token-request-and-response-data">Token request and response data</h2>
+<p>Issue fields:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>name</code></td>
+<td>String</td>
+<td>Trimmed. Empty becomes <code>API token</code>; longer than 100 characters is cut to 100.</td>
+</tr>
+<tr>
+<td><code>expires_in_days</code></td>
+<td>Integer</td>
+<td>1 to 3650; an empty or missing value defaults to 30. An out-of-range value is <code>422</code>. JSON may send it as a number.</td>
+</tr>
+</tbody></table></div>
+<p>List response:</p>
+<pre><code class="language-json">{
+  &quot;tokens&quot;: [
+    {
+      &quot;id&quot;: 7,
+      &quot;name&quot;: &quot;cli&quot;,
+      &quot;expires_at&quot;: &quot;2027-01-10T12:00:00Z&quot;,
+      &quot;last_used_at&quot;: null,
+      &quot;created_at&quot;: &quot;2026-12-11T12:00:00Z&quot;,
+      &quot;updated_at&quot;: &quot;2026-12-11T12:00:00Z&quot;
+    }
+  ]
+}
+</code></pre>
+<p>Issue response:</p>
+<pre><code class="language-json">{
+  &quot;token&quot;: {
+    &quot;id&quot;: 7,
+    &quot;name&quot;: &quot;cli&quot;,
+    &quot;expires_at&quot;: &quot;2027-01-10T12:00:00Z&quot;,
+    &quot;last_used_at&quot;: null,
+    &quot;created_at&quot;: &quot;2026-12-11T12:00:00Z&quot;,
+    &quot;updated_at&quot;: &quot;2026-12-11T12:00:00Z&quot;
+  },
+  &quot;raw&quot;: &quot;iron_api_…&quot;
+}
+</code></pre>
+<p>Revoke response:</p>
+<pre><code class="language-json">{&quot;revoked&quot;: true}
+</code></pre>
+<p>Timestamps are UTC. The field names, ordering and <code>null</code> values match, but the
+spelling differs: Go returns RFC 3339 (<code>2026-12-11T12:00:00Z</code>); Rust returns
+its canonical database form (<code>2026-12-11 12:00:00</code>). The examples above use the
+Go spelling. <code>last_used_at</code> is <code>null</code> until the first successful bearer request.
+The list includes <code>updated_at</code> but never contains <code>digest</code> or <code>raw</code>. The raw
+value is returned once, by the issue response or the issue HTML page, and cannot
+be recovered. The digest is never a client field.</p>
+<h2 id="csrf-and-errors">CSRF and errors</h2>
+<p>Every <code>POST</code> needs the session CSRF token:</p>
+<ul>
+<li>HTML form: <code>authenticity_token</code> field.</li>
+<li>JSON: <code>X-CSRF-Token</code> header, or the same field.</li>
+<li>Comparison is constant-time.</li>
+</ul>
+<p>JSON errors use one envelope:</p>
+<pre><code class="language-json">{&quot;error&quot;: {&quot;message&quot;: &quot;Human-readable summary.&quot;, &quot;fields&quot;: {&quot;email&quot;: &quot;is invalid&quot;}}}
+</code></pre>
+<p>HTML errors render a page. Validation failures use <code>422</code>; bad credentials use a
+generic <code>401</code>; throttling uses <code>429</code>; CSRF uses <code>403</code>. Recovery, confirmation,
+unlock and magic-link requests answer the same way whether or not the address
+exists.</p>
+<h2 id="login-throttle">Login throttle</h2>
+<p>Both ports apply two windows to a password sign-in:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Budget</th>
+<th>Default</th>
+<th>Cleared by</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>login:&lt;normalized email&gt;</code></td>
+<td><code>ThrottleAttempts</code></td>
+<td>10 in 5 minutes</td>
+<td>A successful password sign-in</td>
+</tr>
+<tr>
+<td><code>login-ip:&lt;client IP&gt;</code></td>
+<td>4 × <code>ThrottleAttempts</code></td>
+<td>40 in 5 minutes</td>
+<td>The window only</td>
+</tr>
+</tbody></table></div>
+<p>The account key stops guesses against one address. The wider IP key stops one
+client from spraying many addresses without making a shared office address as
+strict as a single account. A successful sign-in does <strong>not</strong> clear the IP key:
+an attacker with one valid account must not reset the spray budget. When the
+host does not know the client address, the IP key is skipped and the account key
+still applies.</p>
+<p>The throttle map is bounded and fails closed under a random-key flood. It is
+per-process; an edge rate limit is still required across processes.</p>
+<p>Both ports use the socket peer by default. The Go handler reads
+<code>X-Forwarded-For</code>/<code>X-Real-IP</code> only when <code>TrustProxyHeaders</code> is true; the Rust
+adapters only read them when <code>trust_proxy_headers</code> is true. Enable either only
+behind a proxy that overwrites those headers, otherwise a direct client can
+rotate the header and escape the IP budget.</p>
+<h2 id="headers-cookies-and-limits">Headers, cookies and limits</h2>
+<ul>
+<li>Request bodies are capped at 64 KiB.</li>
+<li>Auth responses are <code>Cache-Control: no-store</code>.</li>
+<li><code>X-Frame-Options: DENY</code> and <code>X-Content-Type-Options: nosniff</code> on every auth
+response.</li>
+<li>The session cookie is <code>HttpOnly</code> and <code>SameSite=Lax</code>. The remember cookie is
+separate, <code>HttpOnly</code>, and expires after <code>RememberFor</code>.</li>
+<li>Rust adapters set <code>Referrer-Policy: same-origin</code>. Go sets
+<code>Referrer-Policy: no-referrer</code>. Go also sets a restrictive CSP on its HTML
+responses; the Rust adapters rely on the host for CSP.</li>
+<li><code>SecureCookies</code> marks the remember cookie in Rust. In Go it marks both the
+session and remember cookies; the Rust session store&#39;s flags are configured
+on the store itself.</li>
+</ul>
+<p>The header difference is intentional at the host boundary, not a wire-contract
+difference. Applications that need identical headers should set them in the
+outer server.</p>
+<h2 id="known-intentional-differences">Known intentional differences</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Rust</th>
+<th>Go</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Distribution</td>
+<td>Core plus framework adapters</td>
+<td>Standalone module</td>
+<td>Rust hosts already own storage and sessions; Go must drop into <code>net/http</code>.</td>
+</tr>
+<tr>
+<td>Persistence</td>
+<td><code>AuthStore</code> implemented by iron or the host</td>
+<td><code>Store</code> interface; memory store included</td>
+<td>Each host&#39;s normal persistence layer.</td>
+</tr>
+<tr>
+<td>Migrations</td>
+<td>iron owns them; Axum host owns them</td>
+<td>Application owns them</td>
+<td>A library must not silently migrate an application database.</td>
+</tr>
+<tr>
+<td>Session flags</td>
+<td>Store owns the session cookie; <code>secure_cookies</code> controls the remember cookie</td>
+<td><code>SecureCookies</code> controls both</td>
+<td>Rust shares the session store with controllers.</td>
+</tr>
+<tr>
+<td>Session timeout</td>
+<td>Zero disables it</td>
+<td>Zero is replaced by the default</td>
+<td>Go deliberately avoids an unbounded session.</td>
+</tr>
+<tr>
+<td>TOTP recovery storage</td>
+<td>One token row per recovery code</td>
+<td>Digests on the user row; atomic only when the store implements the optional consumer</td>
+<td>Each schema shape keeps the same one-use rule with a named seam.</td>
+</tr>
+<tr>
+<td>Mail</td>
+<td><code>Mailer</code> trait; iron-mail supplies SMTP</td>
+<td><code>Mailer</code>, SMTP and bounded queue included</td>
+<td>The Rust side already has mail and job crates.</td>
+</tr>
+<tr>
+<td>Google switch</td>
+<td><code>oauth</code> Cargo feature</td>
+<td><code>Config.Google</code> nil or set</td>
+<td>Build-time feature versus runtime configuration.</td>
+</tr>
+<tr>
+<td>Token JSON view</td>
+<td>Safe view without <code>digest</code></td>
+<td>Safe view without <code>Digest</code></td>
+<td>Same field names, no secret.</td>
+</tr>
+<tr>
+<td>Timestamp spelling</td>
+<td><code>YYYY-MM-DD HH:MM:SS</code> UTC</td>
+<td>RFC 3339 UTC</td>
+<td>Each port keeps its database/JSON convention; field names and null semantics match.</td>
+</tr>
+<tr>
+<td>Registration JSON</td>
+<td><code>user</code></td>
+<td><code>user</code> plus <code>confirmation_required</code></td>
+<td>Go keeps the field for older clients; ignore unknown keys.</td>
+</tr>
+<tr>
+<td>Error JSON</td>
+<td><code>error</code> plus top-level <code>csrf_token</code></td>
+<td><code>error</code> only</td>
+<td>Rust clients can refresh CSRF from an error; Go clients use <code>/session</code>.</td>
+</tr>
+<tr>
+<td>HTML markup</td>
+<td>Core page templates</td>
+<td>Go string pages</td>
+<td>Markup is not a compatibility promise.</td>
+</tr>
+</tbody></table></div>
+<h2 id="how-to-verify">How to verify</h2>
+<p>Run both suites after a contract change:</p>
+<pre><code class="language-bash"># Rust
+cd path/to/iron
+cargo test -p iron-auth-core
+cargo test -p iron --lib auth
+cargo test -p iron-auth-axum --lib
+
+# Go
+cd path/to/ironauth
+go test ./...
+go test -race ./...
+
+# Shared conformance file (from each port)
+go test ./conformance
+cargo test -p iron-auth-core --test conformance
+</code></pre>
+<p>A contract change is not complete until both ports have a test that fails
+before the change and passes after it. A new case that only one port runs is a
+parity gap, not a feature.</p>
+<p>See <a href="/docs/decisions">DECISIONS.md</a> for the passkeys decision,
+<a href="/docs/performance">PERFORMANCE.md</a> for the measured numbers and commands, and the
+manuals for host-specific setup:
+<a href="https://github.com/Bindles/iron/blob/main/AUTH.md" target="_blank" rel="noreferrer">Rust AUTH.md</a> and
+<a href="/docs/readme">Go README</a>.</p>
+
+        <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/PARITY.md">Edit this page on GitHub</a></p>
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/rust"><span>Previous</span>Rust port</a>
+<a class="doc-pager-next" href="/docs/performance"><span>Next</span>Performance →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </div>
+    <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
+  </footer>
+</body>
+</html>

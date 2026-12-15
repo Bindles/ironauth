@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Performance — ironauth</title>
+  <meta name="description" content="Reproducible Argon2id, session and token measurements for ironauth, with the method and the limits.">
+  <meta name="theme-color" content="#0b0f0e">
+  <link rel="canonical" href="https://ironauth.freebuff.site/docs/performance">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="ironauth">
+  <meta property="og:title" content="Performance — ironauth">
+  <meta property="og:description" content="Reproducible Argon2id, session and token measurements for ironauth, with the method and the limits.">
+  <meta property="og:url" content="https://ironauth.freebuff.site/docs/performance">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="doc-page">
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/" aria-label="ironauth home">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#why">Why</a>
+      <a href="/#features">What you get</a>
+      <a href="/#rust">Rust port</a>
+      <a href="/#quickstart">Quick start</a>
+      <a href="/#scope">Scope</a>
+    </nav>
+    <a class="btn btn-small" href="/docs/readme">Docs</a>
+    <a class="btn btn-small btn-ghost" href="https://github.com/Bindles/ironauth">GitHub</a>
+  </header>
+
+  <main id="main" class="doc-main">
+    <div class="doc-layout">
+      <aside class="doc-sidebar">
+        <p class="doc-label">Documentation</p>
+        <nav class="doc-switch" aria-label="Documents">
+          <a href="/docs/readme">
+            <span>Manual</span>
+            <small>The complete surface</small>
+          </a>
+          <a href="/docs/tutorial">
+            <span>Tutorial</span>
+            <small>A Go app in 15 minutes</small>
+          </a>
+          <a href="/docs/guides">
+            <span>Guides</span>
+            <small>Production</small>
+          </a>
+          <a href="/docs/porting">
+            <span>Creation record</span>
+            <small>How it was made</small>
+          </a>
+          <a href="/docs/rust">
+            <span>Rust port</span>
+            <small>The original</small>
+          </a>
+          <a href="/docs/parity">
+            <span>Parity</span>
+            <small>The Rust and Go contract</small>
+          </a>
+          <a href="/docs/performance" aria-current="page" class="is-active">
+            <span>Performance</span>
+            <small>Measured, not asserted</small>
+          </a>
+          <a href="/docs/decisions">
+            <span>Decisions</span>
+            <small>The decision log</small>
+          </a>
+          <a href="/docs/blog">
+            <span>Blog</span>
+            <small>The story</small>
+          </a>
+          <a href="/docs/google">
+            <span>Google setup</span>
+            <small>Free, optional</small>
+          </a>
+          <a href="/docs/changelog">
+            <span>Changelog</span>
+            <small>v0.2.2</small>
+          </a>
+          <a href="/docs/security">
+            <span>Security</span>
+            <small>Report a problem</small>
+          </a>
+          <a href="/docs/license">
+            <span>License</span>
+            <small>MIT</small>
+          </a>
+        </nav>
+          <details class="doc-toc">
+            <summary>On this page</summary>
+            <ol>
+              <li><a href="#machine-and-build">Machine and build</a></li>
+              <li><a href="#results">Results</a></li>
+              <li><a href="#reproduce-it">Reproduce it</a></li>
+              <li><a href="#security-regression-tests">Security regression tests</a></li>
+              <li><a href="#notes">Notes</a></li>
+            </ol>
+          </details>
+      </aside>
+
+      <article class="doc-content">
+        <p class="doc-kicker">Documentation · Performance · v0.2.2</p>
+<h1 id="performance-and-security-evidence">Performance and security evidence</h1>
+<p>This page records reproducible auth numbers and the commands that produced
+them. The numbers are a snapshot of the machine below, not a service-level
+guarantee. They measure the auth code with the in-memory store; a database,
+network and TLS add their own cost.</p>
+<h2 id="machine-and-build">Machine and build</h2>
+<ul>
+<li>CPU: 11th Gen Intel Core i5-11400 @ 2.60 GHz, 12 logical processors.</li>
+<li>OS: Windows, amd64.</li>
+<li>Go: 1.23.6.</li>
+<li>Rust: 1.100.1 (release profile).</li>
+<li>Password hash: Argon2id, 19 MiB memory, 2 iterations, 1 lane (32-byte key in
+Go; the Rust and Go defaults use the same cost).</li>
+</ul>
+<h2 id="results">Results</h2>
+<p>Measured 2026-12-11.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Rust core</th>
+<th>Go</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Password sign-in</td>
+<td>p50 25.52 ms, p95 26.79 ms; 40/s</td>
+<td>29.32 ms/op mean (10 runs); 34/s</td>
+</tr>
+<tr>
+<td>Current-user session check</td>
+<td>p50 1.70 µs, p95 2.20 µs; 601k/s</td>
+<td>410.7 ns/op; 2.4M/s</td>
+</tr>
+<tr>
+<td>API token authentication</td>
+<td>p50 2.70 µs, p95 4.40 µs; 336k/s</td>
+<td>784.3 ns/op; 1.3M/s</td>
+</tr>
+<tr>
+<td>Argon2id verify alone</td>
+<td>not isolated; sign-in is Argon2-dominated</td>
+<td>27.93 ms/op, 19.9 MB/op, 45 allocs/op</td>
+</tr>
+</tbody></table></div>
+<p>The Rust sign-in sample includes the store lookup, Argon2id verify, session
+rotation and sign-in tracking. The Go sign-in number is the benchmark mean of
+10 runs, so it has no p95. The Go session and token checks use the in-memory
+store and a warm cache; a durable store will be slower.</p>
+<h2 id="reproduce-it">Reproduce it</h2>
+<p>Go, from <code>ironauth</code>:</p>
+<pre><code class="language-bash">GOTOOLCHAIN=local go test ./auth -run &#39;^$&#39; \
+  -bench &#39;Benchmark(Argon2idVerify|PasswordSignIn)$&#39; \
+  -benchtime=10x -count=1
+
+GOTOOLCHAIN=local go test ./auth -run &#39;^$&#39; \
+  -bench &#39;Benchmark(CurrentUser|APITokenAuthenticate)$&#39; \
+  -benchtime=1s -count=1
+</code></pre>
+<p>Rust, from the iron repository:</p>
+<pre><code class="language-bash">cargo test -p iron-auth-core --release --test bench_evidence -- \
+  --ignored --nocapture
+</code></pre>
+<p>The benchmarks are ordinary test files:
+<code>auth/bench_evidence_test.go</code> and
+<code>crates/iron-auth-core/tests/bench_evidence.rs</code>.</p>
+<h2 id="security-regression-tests">Security regression tests</h2>
+<p>Revocation, expiry, lockout and throttling are separate tests. They run in the
+normal suites and do not need a benchmark profile.</p>
+<p>Go:</p>
+<pre><code class="language-bash">go test ./auth -run &#39;Test(APITokensAreIssuedHashedAndUsable|AnAPITokenDoesNotBypassLockout|AnExpiredAPITokenIsDeleted|RevokingAnAPITokenRequiresTheOwner|LockoutUnlockAndThrottle|LoginIPThrottleStopsASpray)$&#39;
+</code></pre>
+<p>Rust:</p>
+<pre><code class="language-bash">cargo test -p iron-auth-core --test iron_parity lockout
+cargo test -p iron-auth-core --test iron_parity api_tokens
+cargo test -p iron-auth-core --test api_token_routes
+</code></pre>
+<p>The shared contract suite runs both ports against one fixture checked into both
+repositories. See <code>conformance/README.md</code> and <code>PARITY.md</code>.</p>
+<h2 id="notes">Notes</h2>
+<ul>
+<li>The login throttle is per process. An edge rate limit is still required when
+the application runs more than one process.</li>
+<li>The Argon2id cost is intentional. Lowering it to make the sign-in number
+smaller weakens the password boundary.</li>
+<li>The numbers vary with CPU load, allocator state and build flags. Compare
+before/after on the same machine, not across machines.</li>
+</ul>
+
+        <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/PERFORMANCE.md">Edit this page on GitHub</a></p>
+        <nav class="doc-pager" aria-label="Documentation pages">
+<a class="doc-pager-previous" href="/docs/parity"><span>Previous</span>Parity</a>
+<a class="doc-pager-next" href="/docs/decisions"><span>Next</span>Decisions →</a>
+        </nav>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="foot-brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M16 4.5l9 4v6.8c0 5-3.7 9.1-9 10.7-5.3-1.6-9-5.7-9-10.7V8.5z" />
+        <circle class="user" cx="16" cy="13.6" r="2.6" />
+        <path class="user" d="M16 16.2v6M16 20h2.6" />
+      </svg>
+      <span>ironauth</span>
+    </div>
+    <p>Devise's shape for Go's net/http. Not affiliated with Rails or the Ruby project.</p>
+    <p class="foot-meta"><a href="https://github.com/Bindles/ironauth">GitHub</a> · <a href="/docs/license">MIT</a> · v0.2.2 · 2026</p>
+  </footer>
+</body>
+</html>

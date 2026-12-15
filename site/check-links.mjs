@@ -6,7 +6,7 @@
 //
 // The default is the published production site. Pass a base URL to check the
 // preview deployment instead.
-const baseArg = process.argv[2] ?? "https://ironauth-oa2pif.freebuff.site/";
+const baseArg = process.argv[2] ?? "https://ironauth.freebuff.site/";
 const base = new URL(baseArg);
 const baseOrigin = base.origin;
 const extraStarts =
@@ -18,6 +18,9 @@ const extraStarts =
         "/docs/guides",
         "/docs/porting",
         "/docs/rust",
+        "/docs/parity",
+        "/docs/performance",
+        "/docs/decisions",
         "/docs/blog",
         "/docs/google",
         "/docs/changelog",

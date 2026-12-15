@@ -6,12 +6,12 @@
   <title>The Rust port — ironauth</title>
   <meta name="description" content="Where iron::auth lives, the modules it owns, why it stays inside the iron framework and how it maps to the Go package.">
   <meta name="theme-color" content="#0b0f0e">
-  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/rust">
+  <link rel="canonical" href="https://ironauth.freebuff.site/docs/rust">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="ironauth">
   <meta property="og:title" content="The Rust port — ironauth">
   <meta property="og:description" content="Where iron::auth lives, the modules it owns, why it stays inside the iron framework and how it maps to the Go package.">
-  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/rust">
+  <meta property="og:url" content="https://ironauth.freebuff.site/docs/rust">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -65,6 +65,18 @@
             <span>Rust port</span>
             <small>The original</small>
           </a>
+          <a href="/docs/parity">
+            <span>Parity</span>
+            <small>The Rust and Go contract</small>
+          </a>
+          <a href="/docs/performance">
+            <span>Performance</span>
+            <small>Measured, not asserted</small>
+          </a>
+          <a href="/docs/decisions">
+            <span>Decisions</span>
+            <small>The decision log</small>
+          </a>
           <a href="/docs/blog">
             <span>Blog</span>
             <small>The story</small>
@@ -106,9 +118,9 @@ The Rust implementation is not in this repository. It lives in
 <ul>
 <li><strong>Source:</strong> <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>crates/iron/src/auth/</code></a></li>
 <li><strong>Manual:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH.md" target="_blank" rel="noreferrer"><code>AUTH.md</code></a></li>
-<li><strong>Port contract:</strong> <a href="PARITY.md"><code>PARITY.md</code></a> — one page for routes, JSON, throttle and headers</li>
-<li><strong>Rust vs Go:</strong> <a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">the comparison</a></li>
-<li><strong>Demo:</strong> <a href="https://ironrails-vision-rhkd1q.freebuff.site/docs/auth-demo" target="_blank" rel="noreferrer">run the Rust auth demo</a></li>
+<li><strong>Port contract:</strong> <a href="/docs/parity"><code>PARITY.md</code></a> — one page for routes, JSON, throttle and headers</li>
+<li><strong>Rust vs Go:</strong> <a href="https://iron.freebuff.site/docs/auth-ports" target="_blank" rel="noreferrer">the comparison</a></li>
+<li><strong>Demo:</strong> <a href="https://iron.freebuff.site/docs/auth-demo" target="_blank" rel="noreferrer">run the Rust auth demo</a></li>
 <li><strong>Google setup:</strong> <a href="https://github.com/Bindles/iron/blob/main/AUTH_GOOGLE_SETUP.md" target="_blank" rel="noreferrer"><code>AUTH_GOOGLE_SETUP.md</code></a></li>
 <li><strong>Tests:</strong> Rust auth suite (<code>cargo test -p iron-auth-core</code>) with the <code>oauth</code> feature</li>
 <li><strong>Size:</strong> 13 modules and the test files</li>
@@ -238,7 +250,7 @@ generated from the other.</p>
         <p class="doc-source"><a href="https://github.com/Bindles/ironauth/blob/main/RUST.md">Edit this page on GitHub</a></p>
         <nav class="doc-pager" aria-label="Documentation pages">
 <a class="doc-pager-previous" href="/docs/porting"><span>Previous</span>Creation record</a>
-<a class="doc-pager-next" href="/docs/blog"><span>Next</span>Blog →</a>
+<a class="doc-pager-next" href="/docs/parity"><span>Next</span>Parity →</a>
         </nav>
       </article>
     </div>

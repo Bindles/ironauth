@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const siteDir = fileURLToPath(new URL(".", import.meta.url));
 const root = dirname(siteDir);
-const siteUrl = "https://ironauth-oa2pif.freebuff.site";
+const siteUrl = "https://ironauth.freebuff.site";
 const outDir = join(siteDir, "public/docs");
 const check = process.argv.includes("--check");
 if (!check) await mkdir(outDir, { recursive: true });
@@ -101,6 +101,42 @@ const docs = [
       "Where iron::auth lives, the modules it owns, why it stays inside the iron framework and how it maps to the Go package.",
   },
   {
+    key: "parity",
+    source: "PARITY.md",
+    out: "parity.html",
+    url: "/docs/parity",
+    label: "Parity",
+    small: "The Rust and Go contract",
+    kicker: "Documentation · Parity · v0.2.2",
+    title: "The parity contract",
+    description:
+      "The canonical route, JSON, throttle and header contract shared by the Rust and Go ports, and the differences that remain.",
+  },
+  {
+    key: "performance",
+    source: "PERFORMANCE.md",
+    out: "performance.html",
+    url: "/docs/performance",
+    label: "Performance",
+    small: "Measured, not asserted",
+    kicker: "Documentation · Performance · v0.2.2",
+    title: "Performance",
+    description:
+      "Reproducible Argon2id, session and token measurements for ironauth, with the method and the limits.",
+  },
+  {
+    key: "decisions",
+    source: "DECISIONS.md",
+    out: "decisions.html",
+    url: "/docs/decisions",
+    label: "Decisions",
+    small: "The decision log",
+    kicker: "Documentation · Decisions · v0.2.2",
+    title: "Decisions",
+    description:
+      "The decision log: what was chosen, what was rejected and why, including passkeys, WebAuthn and the provider table.",
+  },
+  {
     key: "blog",
     source: "BLOG.md",
     out: "blog.html",
@@ -168,7 +204,7 @@ const docUrls = Object.fromEntries(
 
 const rewriteLinks = (markdown) =>
   markdown.replace(
-    /\]\(((?:\.\/)?(?:README|TUTORIAL|GUIDES|PORTING|RUST|BLOG|GOOGLE_SETUP|CHANGELOG|SECURITY)\.md|LICENSE)(#[^)]*)?\)/g,
+    /\]\(((?:\.\/)?(?:README|TUTORIAL|GUIDES|PORTING|RUST|PARITY|PERFORMANCE|DECISIONS|BLOG|GOOGLE_SETUP|CHANGELOG|SECURITY)\.md|LICENSE)(#[^)]*)?\)/g,
     (_match, file, anchor = "") => {
       const base = file.replace(/^\.\//, "");
       const url = docUrls[base];

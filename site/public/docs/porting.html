@@ -6,12 +6,12 @@
   <title>How the Go port was made — ironauth</title>
   <meta name="description" content="The creation record: the Rust modules the Go package came from, the mapping, the invariants kept, the deliberate differences and the test strategy.">
   <meta name="theme-color" content="#0b0f0e">
-  <link rel="canonical" href="https://ironauth-oa2pif.freebuff.site/docs/porting">
+  <link rel="canonical" href="https://ironauth.freebuff.site/docs/porting">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="ironauth">
   <meta property="og:title" content="How the Go port was made — ironauth">
   <meta property="og:description" content="The creation record: the Rust modules the Go package came from, the mapping, the invariants kept, the deliberate differences and the test strategy.">
-  <meta property="og:url" content="https://ironauth-oa2pif.freebuff.site/docs/porting">
+  <meta property="og:url" content="https://ironauth.freebuff.site/docs/porting">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -65,6 +65,18 @@
             <span>Rust port</span>
             <small>The original</small>
           </a>
+          <a href="/docs/parity">
+            <span>Parity</span>
+            <small>The Rust and Go contract</small>
+          </a>
+          <a href="/docs/performance">
+            <span>Performance</span>
+            <small>Measured, not asserted</small>
+          </a>
+          <a href="/docs/decisions">
+            <span>Decisions</span>
+            <small>The decision log</small>
+          </a>
           <a href="/docs/blog">
             <span>Blog</span>
             <small>The story</small>
@@ -110,7 +122,7 @@ and what was left behind.</p>
 of the problem in different ways: Rust has traits, async and a typed ORM; Go has
 interfaces, <code>context</code> and <code>net/http</code>. The goal was to keep the <strong>auth
 behaviour</strong> and let each language hold it in its own shape. The resulting
-contract is <a href="PARITY.md">PARITY.md</a>; this file records how the Go side was made.</p>
+contract is <a href="/docs/parity">PARITY.md</a>; this file records how the Go side was made.</p>
 <h2 id="where-it-came-from">Where it came from</h2>
 <p>The source of truth is the Rust auth module in
 <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>crates/iron/src/auth/</code></a>:</p>
@@ -348,7 +360,7 @@ part of the release check.</p>
 <h2 id="what-the-port-does-not-do">What the port does not do</h2>
 <p>It does not port the ORM, migrations, templates, the Rust <code>Auth</code> middleware for
 iron controllers, or the <code>oauth</code> Cargo feature boundary. It does not add
-WebAuthn (see <a href="DECISIONS.md">DECISIONS.md</a>), an admin UI or a multi-provider
+WebAuthn (see <a href="/docs/decisions">DECISIONS.md</a>), an admin UI or a multi-provider
 table. Those are application products or policy, not auth core.</p>
 <h2 id="how-to-extend-it">How to extend it</h2>
 <ul>
@@ -357,7 +369,7 @@ table. Those are application products or policy, not auth core.</p>
 <li><strong>Another mail provider:</strong> implement <code>Mailer</code>, or wrap a function with
 <code>MailerFunc</code> from the guides. <code>SMTPMailer</code> and <code>QueueMailer</code> are included.</li>
 <li><strong>A different second factor:</strong> WebAuthn is still out of scope; see
-<a href="DECISIONS.md">DECISIONS.md</a>. TOTP is in <code>totp.go</code>, with recovery codes and
+<a href="/docs/decisions">DECISIONS.md</a>. TOTP is in <code>totp.go</code>, with recovery codes and
 one challenge helper shared by every sign-in path.</li>
 <li><strong>Another OAuth provider:</strong> implement <code>GoogleExchanger</code> for tests, or add a
 provider-specific exchanger and a second callback route. The current service
