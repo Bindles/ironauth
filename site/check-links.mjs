@@ -2,31 +2,25 @@
 //
 //   cd site
 //   bun run check:links
-//   bun check-links.mjs https://ironauth-oa2pif-preview.freebuff.site/
+//   bun check-links.mjs https://preview.example/
 //
 // The default is the published production site. Pass a base URL to check the
 // preview deployment instead.
-const baseArg = process.argv[2] ?? "https://ironauth.freebuff.site/";
+//
+// GitHub answers bursts with 429. Each link gets a short, bounded retry, and a
+// 429 that stays is a warning. Missing pages and other errors still exit 1.
+import { crawlStarts, siteUrl } from "./docs-registry.mjs";
+
+const baseArg = process.argv[2] ?? `${siteUrl}/`;
 const base = new URL(baseArg);
 const baseOrigin = base.origin;
-const extraStarts =
-  process.argv.length > 2
-    ? process.argv.slice(3)
-    : [
-        "/docs/readme",
-        "/docs/tutorial",
-        "/docs/guides",
-        "/docs/porting",
-        "/docs/rust",
-        "/docs/parity",
-        "/docs/performance",
-        "/docs/decisions",
-        "/docs/blog",
-        "/docs/google",
-        "/docs/changelog",
-        "/docs/security",
-        "/docs/license",
-      ];
+// Pages carry an absolute canonical URL. When the crawler checks a preview,
+// treat that production URL as the current base instead of a broken external
+// link.
+const productionOrigin = siteUrl;
+// Every documentation page starts the crawl, so a page the home page does
+// not link to is still checked. Extra arguments replace the list.
+const extraStarts = process.argv.length > 2 ? process.argv.slice(3) : crawlStarts;
 
 const pages = new Set();
 const queue = [new URL("/", base).href];
@@ -63,19 +57,46 @@ const fetchOnce = async (url, options = {}) => {
   }
 };
 
+// A throttled host gets a few quick retries, then the check moves on. Rate
+// limits clear in minutes; waiting that long would stall the whole crawl.
+const maxTries = 3;
+const retryDelay = (response, attempt) => {
+  const header = response.headers.get("retry-after");
+  if (header !== null) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds * 1000, 4000);
+    }
+    const date = Date.parse(header);
+    if (!Number.isNaN(date)) {
+      return Math.max(0, Math.min(date - Date.now(), 4000));
+    }
+  }
+  return Math.min(1000 * 2 ** attempt, 4000);
+};
+
 const fetchWithTimeout = async (url, options = {}) => {
   let response = await fetchOnce(url, options);
   for (
     let attempt = 0;
-    !response.error && response.status === 429 && attempt < 2;
+    !response.error && response.status === 429 && attempt < maxTries - 1;
     attempt += 1
   ) {
     await response.body?.cancel().catch(() => {});
-    await new Promise((resolve) => setTimeout(resolve, 2500 * (attempt + 1)));
+    await new Promise((resolve) =>
+      setTimeout(resolve, retryDelay(response, attempt)),
+    );
     response = await fetchOnce(url, options);
   }
   return response;
 };
+
+// GitHub throttles bursts with 429. A throttled GitHub link is a warning, not
+// a broken link; other hosts must still pass.
+const isGithub = (url) =>
+  url.hostname === "github.com" ||
+  url.hostname.endsWith(".github.com") ||
+  url.hostname.endsWith(".githubusercontent.com");
 
 const getPage = async (url) => {
   const key = url.href;
@@ -168,23 +189,32 @@ while (queue.length > 0) {
       continue;
     }
 
+    if (target.origin === productionOrigin && baseOrigin !== productionOrigin) {
+      target = new URL(`${target.pathname}${target.search}${target.hash}`, base);
+    }
+
     if (target.origin !== baseOrigin) {
       const key = target.href;
       if (!externalLinks.has(key)) {
         const response = await fetchWithTimeout(key, { method: "GET" });
         if (response.error) {
-          externalLinks.set(key, { ok: false, detail: String(response.error) });
+          externalLinks.set(key, {
+            ok: false,
+            detail: String(response.error),
+            page: pageUrl.href,
+          });
         } else {
           await response.body?.cancel().catch(() => {});
           externalLinks.set(key, {
             ok: response.status >= 200 && response.status < 400,
             status: response.status,
-            rateLimited: response.status === 429,
+            page: pageUrl.href,
+            rateLimited: response.status === 429 && isGithub(new URL(key)),
           });
         }
       }
       const result = externalLinks.get(key);
-      if (!result.ok) {
+      if (!result.ok && !result.rateLimited) {
         failures.push({
           kind: "external",
           page: pageUrl.href,
@@ -240,21 +270,54 @@ while (queue.length > 0) {
   }
 }
 
+// Search engines read these two files from the live host. Check that they
+// exist there and that they name the canonical site.
+for (const file of [
+  { path: "/robots.txt", expect: `Sitemap: ${siteUrl}/sitemap.xml` },
+  { path: "/sitemap.xml", expect: `<loc>${siteUrl}/</loc>` },
+]) {
+  const url = new URL(file.path, base);
+  const response = await fetchWithTimeout(url.href);
+  if (response.error) {
+    failures.push({
+      kind: "search file",
+      url: url.href,
+      detail: String(response.error),
+    });
+    continue;
+  }
+  const body = response.status === 200 ? await response.text() : "";
+  if (response.status !== 200) {
+    failures.push({
+      kind: "search file",
+      url: url.href,
+      detail: response.status,
+    });
+  } else if (!body.includes(file.expect)) {
+    failures.push({
+      kind: "search file",
+      url: url.href,
+      detail: `missing ${file.expect}`,
+    });
+  }
+}
+
 const internalFailures = failures.filter((failure) =>
-  ["page", "page type", "internal", "fragment", "fragment target", "parse"].includes(
-    failure.kind,
-  ),
+  [
+    "page",
+    "page type",
+    "search file",
+    "internal",
+    "fragment",
+    "fragment target",
+    "parse",
+  ].includes(failure.kind),
 );
 const externalFailures = failures.filter((failure) => failure.kind === "external");
-const externalRateLimited = [...externalLinks.values()].filter(
-  (result) => result.rateLimited,
-).length;
-const externalOk = [...externalLinks.values()].filter(
-  (result) => result.ok && !result.rateLimited,
-).length;
-const externalFailed = [...externalLinks.values()].filter(
-  (result) => !result.ok && !result.rateLimited,
-).length;
+const externalRateLimited = [...externalLinks.entries()].filter(
+  ([, result]) => result.rateLimited,
+);
+const externalOk = [...externalLinks.values()].filter((result) => result.ok).length;
 const internalOk = [...internalLinks.values()].filter((result) => result.ok).length;
 
 console.log(`Base: ${base.href}`);
@@ -265,8 +328,10 @@ console.log(
   } failed)`,
 );
 console.log(
-  `External links checked: ${externalLinks.size} (${externalOk} ok, ${externalFailed} failed${
-    externalRateLimited ? `, ${externalRateLimited} rate-limited` : ""
+  `External links checked: ${externalLinks.size} (${externalOk} ok, ${
+    externalLinks.size - externalOk - externalRateLimited.length
+  } failed${
+    externalRateLimited.length ? `, ${externalRateLimited.length} rate-limited` : ""
   })`,
 );
 
@@ -275,6 +340,15 @@ if (externalLinks.size > 0) {
   for (const [url, result] of externalLinks) {
     console.log(
       `  ${result.rateLimited ? "rate" : result.ok ? "ok " : "FAIL"} ${result.status ?? result.detail} ${url}`,
+    );
+  }
+}
+
+if (externalRateLimited.length > 0) {
+  console.log("\nWarnings (rate limits):");
+  for (const [url, result] of externalRateLimited) {
+    console.log(
+      `  throttled: ${url} (from ${result.page}) — ${result.status} after ${maxTries} tries`,
     );
   }
 }

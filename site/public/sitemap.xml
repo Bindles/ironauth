@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://ironauth.freebuff.site/</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/readme</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/tutorial</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/guides</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/porting</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/rust</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/parity</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/performance</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/decisions</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/blog</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/google</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/changelog</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/security</loc></url>
+  <url><loc>https://ironauth.freebuff.site/docs/license</loc></url>
+</urlset>
