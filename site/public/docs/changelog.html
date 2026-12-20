@@ -119,6 +119,37 @@
 <a href="https://semver.org/spec/v2.0.0.html" target="_blank" rel="noreferrer">Semantic Versioning</a>.</p>
 <h2 id="unreleased">Unreleased</h2>
 <ul>
+<li>Scoped auth: <code>Config.Scope</code>, <code>Config.TablePrefix</code>, <code>DefaultConfigForScope</code>,
+<code>ValidScopeName</code>, <code>NewRegistry</code> and the <code>Registry</code> multi-mount handler. The
+default <code>user</code> scope keeps <code>/auth</code>; a named scope defaults to <code>/&lt;scope&gt;/auth</code>,
+<code>_iron_auth_&lt;scope&gt;_session</code> and <code>&lt;scope&gt;_</code> table prefix. Duplicate scope
+names, route prefixes and session/remember cookie names fail at startup.</li>
+<li>The <code>auth.v2</code> session envelope (<code>EnvelopeKey</code>, <code>ParseScopeEnvelope</code>,
+<code>ScopeEnvelope</code>, <code>ScopeSession</code>) keeps one entry per signed-in scope with
+its own <code>session_version</code>, CSRF token and start time inside one 16 KiB JSON
+value. Malformed JSON, wrong types, duplicate keys, unsupported versions or
+one bad entry fail closed for every scope; a malformed envelope never falls
+back to legacy keys. Legacy flat keys read as <code>user</code> and migrate on the next
+auth write. Sign-in, rotation, stale cleanup, sign-out, remember tokens, API
+tokens, TOTP challenges, OAuth state, CSRF checks and mail links act only on
+the serving scope. A user-scope CSRF token, remember token, API token or
+OAuth state cannot authenticate the admin scope; last sign-out writes
+<code>{&quot;v&quot;:2,&quot;scopes&quot;:{}}</code>.</li>
+<li><code>conformance</code> runs the shared scoped case
+<code>scopes-sign-in-and-logout-isolation</code> through <code>NewRegistry</code>; <code>auth.scopes</code>
+passes in Go.</li>
+<li><strong>Breaking default change:</strong> <code>MinPasswordLength</code> now defaults to 15 (was 12)
+to match Rust; set it explicitly to keep 12.</li>
+<li><strong>Breaking store change:</strong> <code>Store</code> gains required
+<code>ConsumeTOTPStep(ctx, userID, step int64) (bool, error)</code>. <code>User</code> gains
+<code>TOTPLastUsedStep int64</code> and the SQL column is
+<code>totp_last_used_step bigint not null default 0</code>. <code>MemoryStore</code> performs the
+compare-and-set under its mutex; a whole-row <code>UpdateUser</code> cannot lower the
+step. Authenticator codes are one-use for sign-in, TOTP disable and
+recovery-code regeneration; enrollment still verifies without consuming the
+step. Replays return 422 (and spend a challenge attempt, so the fifth is
+429); an unused recovery code still works after a replay. Begin/Disable
+reset the step for re-enrollment.</li>
 <li>API tokens for non-browser clients: <code>IssueAPIToken</code>, <code>RevokeAPIToken</code>,
 <code>AuthenticateAPIToken</code> and <code>RequestGuard</code>. Only the SHA-256 digest is stored;
 tokens expire, record their last use, and are revoked by a password change or

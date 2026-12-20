@@ -53,8 +53,8 @@ func (a *Auth) GoogleStart(sess *Session) (string, error) {
 		return "", internalError(err)
 	}
 	sum := sha256.Sum256([]byte(verifier))
-	sess.Set(sessionOAuthState, state)
-	sess.Set(sessionOAuthVerifier, verifier)
+	sess.Set(a.scopedSessionKey(sessionOAuthState), state)
+	sess.Set(a.scopedSessionKey(sessionOAuthVerifier), verifier)
 	q := url.Values{
 		"client_id":             {a.cfg.Google.ClientID},
 		"redirect_uri":          {a.cfg.Google.RedirectURL},
@@ -78,10 +78,10 @@ func (a *Auth) GoogleCallback(ctx context.Context, code, state, ip string, sess 
 	if !a.GoogleEnabled() {
 		return nil, &Error{Status: 404, Message: "Google sign-in is not configured."}
 	}
-	expected := sess.Get(sessionOAuthState)
-	verifier := sess.Get(sessionOAuthVerifier)
-	sess.Remove(sessionOAuthState)
-	sess.Remove(sessionOAuthVerifier)
+	expected := sess.Get(a.scopedSessionKey(sessionOAuthState))
+	verifier := sess.Get(a.scopedSessionKey(sessionOAuthVerifier))
+	sess.Remove(a.scopedSessionKey(sessionOAuthState))
+	sess.Remove(a.scopedSessionKey(sessionOAuthVerifier))
 	if expected == "" || !constantTimeEqual(expected, state) || verifier == "" {
 		return nil, &Error{Status: 400, Message: "That sign-in attempt expired. Try again."}
 	}

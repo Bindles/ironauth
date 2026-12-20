@@ -103,7 +103,9 @@
             <ol>
               <li><a href="#implementations">Implementations</a></li>
               <li><a href="#feature-matrix">Feature matrix</a></li>
-              <li><a href="#open-gap-go-accepts-a-totp-code-twice">Open gap: Go accepts a TOTP code twice</a></li>
+              <li><a href="#multiple-scopes">Multiple scopes</a></li>
+              <li><a href="#totp-replay-guard">TOTP replay guard</a></li>
+              <li><a href="#remaining-shared-gap-go-session-store">Remaining shared gap: Go session store</a></li>
               <li><a href="#routes">Routes</a></li>
               <li><a href="#token-request-and-response-data">Token request and response data</a></li>
               <li><a href="#csrf-and-errors">CSRF and errors</a></li>
@@ -120,8 +122,8 @@
 <h1 id="the-port-contract">The port contract</h1>
 <p>This page is the canonical contract for the Rust and Go auth implementations.
 The Rust core, the iron adapter, the Axum adapter and the Go package all follow
-it, except the open TOTP gap recorded below. The manuals describe each host;
-this page is what must stay the same.</p>
+it. The remaining gaps are named in the feature matrix and notes below. The
+manuals describe each host; this page is what must stay the same.</p>
 <p>The HTML markup is not a compatibility promise. The operations, routes, status
 codes, JSON field names, CSRF rules and security headers are.</p>
 <h2 id="implementations">Implementations</h2>
@@ -231,7 +233,21 @@ codes, JSON field names, CSRF rules and security headers are.</p>
 <td>Yes</td>
 <td>Yes</td>
 <td>Yes</td>
-<td>No (open gap)</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Multiple auth scopes (<code>auth.v2</code> envelope, per-scope cookies, CSRF and sign-out)</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Scoped remember tokens, API tokens, TOTP challenges and OAuth state</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
 </tr>
 <tr>
 <td>Optional Google one-click</td>
@@ -292,98 +308,60 @@ codes, JSON field names, CSRF rules and security headers are.</p>
 </tbody></table></div>
 <p>&quot;Host-supplied&quot; means the seam exists, not that this project ships an adapter
 for it. The Go shared session store is a known gap.</p>
-<h2 id="open-gap-go-accepts-a-totp-code-twice">Open gap: Go accepts a TOTP code twice</h2>
-<p>The contract says a valid authenticator code is one-use for sign-in, TOTP
-disable and recovery-code regeneration. Enrollment is the exception:
-<code>confirm_totp</code> verifies the enrollment code without consuming its step, so the
-first sign-in may use the same code. Rust records the step in
-<code>auth_totp.last_used_step</code> before the session starts; the store compares and
-writes it in one operation, so a restart, a second process or a concurrent
-pair cannot spend the same step twice. The five tests are
-<code>the_same_code_cannot_sign_in_twice</code>, <code>a_replay_costs_a_challenge_attempt</code>,
-<code>a_recovery_code_still_works_after_a_replay</code>,
-<code>two_concurrent_replays_have_one_winner</code> and
-<code>a_used_code_cannot_disable_the_second_factor</code> in
-<code>crates/iron-auth-core/tests/totp_replay.rs</code>.</p>
-<p>Go verifies the code with <code>verifyTOTP</code> and starts the session on <code>true</code>. It
-stores only <code>totp_secret</code>, <code>totp_enabled_at</code> and <code>totp_recovery_hashes</code> on the
-user row. <code>matchesTOTP</code> returns a bool and discards the matched step. A code
-can therefore be used again inside its ±1 step window, including for a second
-sign-in, a TOTP disable or a recovery-code regeneration.</p>
-<p><strong>Status: open.</strong> The machine that found this has no Go toolchain
-(<code>go version</code> returns <code>command not found</code>), so no Go code or test was added
-and <code>go test</code> was not run. The new test cannot be shown to fail before the
-fix, as this contract requires. The gap stays open until a Go-capable
-environment lands both the code and the test.</p>
-<h3 id="the-go-change">The Go change</h3>
-<ol>
-<li>Add <code>TOTPLastUsedStep int64</code> to <code>User</code>, tagged <code>json:&quot;-&quot;</code>; do not add it
-to <code>PublicUser</code>. Zero means no step has been used; a current step is about 59
-million, so zero is unambiguous. Reset it to zero in <code>BeginTOTP</code> and
-<code>DisableTOTP</code>, so a new secret does not inherit an old code&#39;s step.</li>
-<li>Add <code>ConsumeTOTPStep(ctx, userID, step int64) (bool, error)</code> to <code>Store</code>. It
-must set the column only when the stored value is lower than <code>step</code>, in one
-atomic operation, and return false otherwise. <code>MemoryStore</code> does it under its
-mutex; a SQL store uses
-<code>UPDATE auth_users SET totp_last_used_step = $1 WHERE id = $2 AND totp_last_used_step &lt; $1</code>
-and checks the affected row count. The column is
-<code>totp_last_used_step bigint not null default 0</code>. Make the method required: a
-fallback read-then-write would break the one-use rule under concurrency. This
-is a breaking change for an external <code>Store</code>; ship it with a migration and a
-release note, and let a missing implementation fail to compile.</li>
-<li>Add <code>verifiedTOTPStep</code> (or return the step from <code>matchesTOTP</code>) so the
-service knows which step matched. Keep <code>VerifyTOTP</code> as the public bool wrapper.
-Add one helper, <code>consumeTOTPOrRecovery</code>, that consumes the matched step or
-falls back to a recovery code; use it in all three call sites so their behavior
-cannot drift.</li>
-<li>Call the helper in <code>SignInTOTP</code>, <code>DisableTOTP</code> and
-<code>RegenerateTOTPRecoveryCodes</code>, before the session or the account change. A used
-step is refused like a wrong code (<code>422</code>). In <code>SignInTOTP</code> it also spends one
-challenge attempt, so the fifth answer is <code>429</code>; the two account actions have
-no challenge counter. <code>ConfirmTOTP</code> keeps the plain verification: enrollment
-does not consume a step, the same as Rust.</li>
-<li><code>completeSignIn</code> already updates named tracking fields only; do not add the
-step there. The dedicated method is the only writer that advances the step.
-<code>BeginTOTP</code> and <code>DisableTOTP</code> reset it to zero through <code>UpdateUserFields</code>; that
-reset is the only other writer. The service does not call <code>UpdateUser</code>, but a
-custom store must not let a stale whole-row save lower the step, or the guard
-can be reopened; say this in the store contract. If the host cannot guarantee
-that, put the step in a separate <code>auth_totp</code> row, as Rust does.</li>
-<li>Update <code>MemoryStore</code>, the SQL schema and checklist in <code>GUIDES.md</code>, the
-store contract and the <code>UpdateUserFields</code> field list in <code>README.md</code>, and the
-matching comment in <code>types.go</code>. The reset field must be in the allowed list;
-the advance is not.</li>
-<li>Add tests:<ul>
-<li><code>TestTOTPSignInCodeIsOneUse</code>: enroll, sign in with a code, start a second
-challenge, present the same code: <code>422</code>, no session. This test fails
-before the change.</li>
-<li><code>TestReplayedTOTPCostsAnAttempt</code>: repeat the replay five times; the fifth
-answer is <code>429</code>.</li>
-<li><code>TestUsedTOTPCodeCannotDisableOrRegenerate</code>: a used sign-in code is
-refused for <code>DisableTOTP</code> and <code>RegenerateTOTPRecoveryCodes</code>, and the
-factor is still on.</li>
-<li><code>TestTOTPRecoveryCodeWorksAfterAReplay</code>: after a code is used once,
-replay it (refused), then use an unused recovery code; it starts the
-session. This mirrors <code>a_recovery_code_still_works_after_a_replay</code>.</li>
-<li><code>TestTOTPStepResetsOnReenroll</code>: sign in with a code, disable with an
-unused recovery code, re-enroll and confirm with a code at the same clock
-step, then sign in with that code. It must succeed. Without the reset on
-disable, the old step would refuse it.</li>
-<li><code>TestConcurrentTOTPReplaysHaveOneWinner</code>: two goroutines with separate
-sessions and the same code; exactly one session starts.</li>
-<li>A store test: an older or equal step returns false, a newer step returns
-true, and a missing user returns false.
-Use <code>Config.Now</code> for a fixed clock. Advance it by one period between
-independent sign-ins, or generate a code for the next step within the ±1
-window. The test and <code>enableTOTP</code> call <code>time.Now()</code> directly, so a
-fixed-clock test must generate its codes from the same clock (or accept a
-<code>time.Time</code>).
-<code>TestTOTPChallengeCoversPasswordMagicAndGoogle</code> signs in three times with
-codes generated at the same <code>time.Now()</code>; it must advance the clock between
-those steps or it will fail after the guard.</li>
+<h2 id="multiple-scopes">Multiple scopes</h2>
+<p>The Rust adapters and the Go package support named auth scopes. The default
+scope is <code>user</code>; a named scope such as <code>admin</code> mounts at <code>/&lt;scope&gt;/auth</code> and
+uses its own account store, mailer, cookies and CSRF token.</p>
+<ul>
+<li>Go creates one <code>Auth</code> per scope with <code>DefaultConfigForScope</code> and
+<code>NewRegistry</code>. Duplicate scope names, route prefixes or cookies fail at
+startup. The registry mounts every scope at its <code>PathPrefix</code>.</li>
+<li>Signed-in scopes live in one session value under <code>auth.v2</code>: one JSON string
+with entries <code>{user_id, session_version, csrf, started_at}</code> per scope. The
+envelope is capped at 16 KiB. Malformed JSON, wrong types, duplicate keys,
+unsupported versions or one bad entry fail closed for every scope; a present
+malformed <code>auth.v2</code> never falls back to the legacy flat keys.</li>
+<li>A legacy flat session (<code>auth.user_id</code>, <code>auth.session_version</code>,
+<code>auth.signed_in_at</code>, legacy CSRF) reads as the <code>user</code> scope and migrates to
+<code>auth.v2</code> on the next auth write. Non-auth session keys remain outside the
+envelope.</li>
+<li>Sign-in rotates the session id and replaces only the acting scope&#39;s entry.
+Sign-out removes only the acting scope&#39;s entry, pending TOTP challenge and
+remember tokens. A stale <code>session_version</code>, timeout or cleared session in one
+scope leaves the other scopes signed in.</li>
+<li>CSRF tokens, remember cookies and tokens, API tokens, TOTP challenge keys and
+OAuth state are bound to the acting scope. A token or cookie from one scope
+does not authenticate another. <code>SignOut</code> and <code>SignIn</code> in Go never destroy
+another scope&#39;s entry.</li>
+<li>The same email can be a separate account in two scopes. Bind each scope to
+its own store. For SQL stores, <code>Config.TablePrefix</code> is empty for <code>user</code> and
+<code>&lt;scope&gt;_</code> for a named scope; prefix every table and index owned by the
+scope. <a href="/docs/guides">GUIDES.md</a> has the schema and migration notes.</li>
+<li>Go default cookies are <code>_iron_session</code> and <code>_iron_session_remember</code> for the
+user scope, and <code>_iron_auth_&lt;scope&gt;_session</code> with the derived <code>_remember</code>
+cookie for a named scope. This keeps the existing Go user cookie; Rust uses
+<code>_iron_auth_session</code>. Use distinct session stores or cookie names per scope.</li>
 </ul>
-</li>
-</ol>
+<h2 id="totp-replay-guard">TOTP replay guard</h2>
+<p>A valid authenticator code is one-use for sign-in, TOTP disable and
+recovery-code regeneration; enrollment (<code>ConfirmTOTP</code>) verifies the code
+without consuming its step. Go stores <code>User.TOTPLastUsedStep</code>; the required
+<code>Store.ConsumeTOTPStep(ctx, userID, step)</code> atomically advances it only when the
+stored step is lower, so a restart, a second process or two concurrent
+requests cannot spend the same step twice. <code>BeginTOTP</code> and <code>DisableTOTP</code> reset
+the step to zero through <code>UpdateUserFields</code>. A used step is refused with <code>422</code>;
+in <code>SignInTOTP</code> it also spends one challenge attempt, so the fifth answer is
+<code>429</code>. After a replay, an unused recovery code still works. The SQL column is
+<code>totp_last_used_step bigint not null default 0</code>.</p>
+<p>The Go tests are <code>TestTOTPSignInCodeIsOneUse</code>, <code>TestReplayedTOTPCostsAnAttempt</code>,
+<code>TestUsedTOTPCodeCannotDisableOrRegenerate</code>,
+<code>TestTOTPRecoveryCodeWorksAfterAReplay</code>, <code>TestTOTPStepResetsOnReenroll</code>,
+<code>TestConcurrentTOTPReplaysHaveOneWinner</code> and
+<code>TestMemoryStoreConsumeTOTPStepRules</code> in <code>auth/totp_replay_test.go</code>.</p>
+<h2 id="remaining-shared-gap-go-session-store">Remaining shared gap: Go session store</h2>
+<p>Go <code>SessionStore</code> is still in memory only. <code>SessionBackend</code> is an explicit
+non-goal for this release; multi-process Go deployments need sticky sessions or
+a host-local session adapter. Rust remains host-supplied for the same seam.</p>
 <h2 id="routes">Routes</h2>
 <p>All paths are relative to <code>PathPrefix</code> (default <code>/auth</code>). HTML is the default.
 A request is JSON when it sends <code>Accept: application/json</code> or a JSON body with
@@ -682,6 +660,12 @@ outer server.</p>
 <td>Zero disables it</td>
 <td>Zero is replaced by the default</td>
 <td>Go deliberately avoids an unbounded session.</td>
+</tr>
+<tr>
+<td>Default user session cookie</td>
+<td><code>_iron_auth_session</code></td>
+<td><code>_iron_session</code></td>
+<td>Go keeps its v0.1 cookie so upgrades do not sign users out; named scopes use <code>_iron_auth_&lt;scope&gt;_session</code> in both ports.</td>
 </tr>
 <tr>
 <td>TOTP recovery storage</td>

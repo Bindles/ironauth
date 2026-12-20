@@ -63,8 +63,10 @@ func passTOTP(t *testing.T, e *testEnv, code string) *http.Response {
 }
 
 func TestTOTPChallengeCoversPasswordMagicAndGoogle(t *testing.T) {
+	now := time.Now()
 	e := newEnv(t, func(c *Config) {
 		c.Google = &GoogleConfig{ClientID: "id", ClientSecret: "secret"}
+		c.Now = func() time.Time { return now }
 	})
 	defer e.close()
 	e.register(t, "ada@example.com")
@@ -86,8 +88,11 @@ func TestTOTPChallengeCoversPasswordMagicAndGoogle(t *testing.T) {
 		t.Fatalf("short secret %q", secret)
 	}
 	e.logout(t)
+	// Each authenticator sign-in must use a fresh time step because a TOTP
+	// code is one-use.
+	now = time.Now()
 
-	code, err := GenerateTOTP(secret, time.Now())
+	code, err := GenerateTOTP(secret, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +121,8 @@ func TestTOTPChallengeCoversPasswordMagicAndGoogle(t *testing.T) {
 		t.Fatalf("magic link did not ask for TOTP: %s %s", resp.Status, resp.Header.Get("Location"))
 	}
 	resp.Body.Close()
-	code, _ = GenerateTOTP(secret, time.Now())
+	now = now.Add(35 * time.Second)
+	code, _ = GenerateTOTP(secret, now)
 	resp = passTOTP(t, e, code)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("magic TOTP: %s %s", resp.Status, body(t, resp))
@@ -134,7 +140,8 @@ func TestTOTPChallengeCoversPasswordMagicAndGoogle(t *testing.T) {
 		t.Fatalf("Google did not ask for TOTP: %s %s", resp.Status, resp.Header.Get("Location"))
 	}
 	resp.Body.Close()
-	code, _ = GenerateTOTP(secret, time.Now())
+	now = now.Add(35 * time.Second)
+	code, _ = GenerateTOTP(secret, now)
 	resp = passTOTP(t, e, code)
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("Google TOTP: %s %s", resp.Status, body(t, resp))

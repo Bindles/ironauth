@@ -26,8 +26,10 @@ func (a *Auth) changeEmail(in *incoming) *reply {
 		return jsonReply(http.StatusOK, map[string]any{"user": user})
 	}
 	if a.cfg.Confirmable {
-		in.sess.Destroy()
-		return htmlReply(http.StatusOK, a.messageHTML("Confirm your new email", "We sent a confirmation link to "+user.Email+". Sign in again after you use it.", "/login", "Sign in"))
+		if err := a.clearScopeAndRegenerate(in.sess); err != nil {
+			return a.authError(in, err, a.accountHTML(in, "", "", ""))
+		}
+		return htmlReply(http.StatusOK, a.messageHTML("Confirm your new email", "We sent a confirmation link to "+user.Email+". Sign in again after you use it.", a.cfg.PathPrefix+"/login", "Sign in"))
 	}
 	return redirectReply(http.StatusSeeOther, a.cfg.PathPrefix+"/account?email=changed")
 }
@@ -41,7 +43,9 @@ func (a *Auth) changePassword(in *incoming) *reply {
 		return a.authError(in, err, a.accountHTML(in, "", errorMessage(err), ""))
 	}
 	a.clearTOTPChallenge(in.sess)
-	in.sess.Destroy()
+	if err := a.clearScopeAndRegenerate(in.sess); err != nil {
+		return a.authError(in, err, a.accountHTML(in, "", "", ""))
+	}
 	in.forgetRemember = true
 	if in.wantsJSON {
 		return jsonReply(http.StatusOK, map[string]bool{"changed": true, "signed_out": true})
@@ -121,7 +125,7 @@ func (a *Auth) totpChallengePage(in *incoming) *reply {
 	if in.user != nil {
 		return redirectReply(http.StatusSeeOther, a.cfg.AfterSignInPath)
 	}
-	if in.sess.Get(sessionTOTPUserID) == "" {
+	if in.sess.Get(a.scopedSessionKey(sessionTOTPUserID)) == "" {
 		return redirectReply(http.StatusSeeOther, a.cfg.PathPrefix+"/login")
 	}
 	return htmlReply(http.StatusOK, a.totpChallengeHTML(in, ""))
@@ -161,7 +165,7 @@ func (a *Auth) accountHTML(in *incoming, emailErr, passwordErr, totpErr string) 
 		if u.GoogleConnected {
 			disconnect := ""
 			if u.PasswordSet {
-				disconnect = `<form method=post action="` + a.cfg.PathPrefix + `/account/google/disconnect">` + csrfField(in.sess.CSRF()) +
+				disconnect = `<form method=post action="` + a.cfg.PathPrefix + `/account/google/disconnect">` + csrfField(a.csrfToken(in.sess)) +
 					`<button class="secondary" type=submit>Disconnect Google</button></form>`
 			}
 			google = `<p class=muted>Google connected.</p>` + disconnect
@@ -171,7 +175,7 @@ func (a *Auth) accountHTML(in *incoming, emailErr, passwordErr, totpErr string) 
 	}
 	passwordNote := ""
 	currentPassword := `<label>Current password<input type=password name=current_password autocomplete=current-password required></label>`
-	emailForm := `<form method=post action="` + a.cfg.PathPrefix + `/account/email">` + csrfField(in.sess.CSRF()) +
+	emailForm := `<form method=post action="` + a.cfg.PathPrefix + `/account/email">` + csrfField(a.csrfToken(in.sess)) +
 		`<label>New email<input type=email name=email autocomplete=email required></label>` + currentPassword +
 		`<button type=submit>Change email</button></form>`
 	if !u.PasswordSet {
@@ -180,21 +184,21 @@ func (a *Auth) accountHTML(in *incoming, emailErr, passwordErr, totpErr string) 
 		emailForm = `<p class=muted>Set a password before you change your email.</p>`
 	}
 	totp := `<p class=muted>Authenticator-app codes add a second step after your password, a magic link or Google.</p>` +
-		`<form method=post action="` + a.cfg.PathPrefix + `/account/totp/start">` + csrfField(in.sess.CSRF()) +
+		`<form method=post action="` + a.cfg.PathPrefix + `/account/totp/start">` + csrfField(a.csrfToken(in.sess)) +
 		`<button type=submit>Set up two-factor authentication</button></form>`
 	if u.TOTPEnabled {
 		totp = fmt.Sprintf(`<p class=muted>Two-factor authentication is on. <strong>%d</strong> recovery codes left.</p>`, u.TOTPRecoveryCodes) +
-			`<form method=post action="` + a.cfg.PathPrefix + `/account/totp/recovery">` + csrfField(in.sess.CSRF()) +
+			`<form method=post action="` + a.cfg.PathPrefix + `/account/totp/recovery">` + csrfField(a.csrfToken(in.sess)) +
 			`<label>Authenticator or recovery code<input type=text name=code autocomplete=one-time-code required></label>` +
 			`<button class=secondary type=submit>New recovery codes</button></form>` +
-			`<form method=post action="` + a.cfg.PathPrefix + `/account/totp/disable">` + csrfField(in.sess.CSRF()) +
+			`<form method=post action="` + a.cfg.PathPrefix + `/account/totp/disable">` + csrfField(a.csrfToken(in.sess)) +
 			`<label>Authenticator or recovery code<input type=text name=code autocomplete=one-time-code required></label>` +
 			`<button class=secondary type=submit>Turn off two-factor authentication</button></form>`
 	}
 	return a.page("Your account", `<h1>Your account</h1><p class=muted>Signed in as <strong>`+html.EscapeString(u.Email)+`</strong>.</p>`+
 		`<h2>Email</h2>`+errorBlock(emailErr)+emailForm+
 		`<h2>Password</h2>`+errorBlock(passwordErr)+passwordNote+
-		`<form method=post action="`+a.cfg.PathPrefix+`/account/password">`+csrfField(in.sess.CSRF())+currentPassword+
+		`<form method=post action="`+a.cfg.PathPrefix+`/account/password">`+csrfField(a.csrfToken(in.sess))+currentPassword+
 		fmt.Sprintf(`<label>New password<input type=password name=password autocomplete=new-password minlength=%d required></label>`, a.cfg.MinPasswordLength)+
 		fmt.Sprintf(`<label>Confirm new password<input type=password name=password_confirmation autocomplete=new-password minlength=%d required></label>`, a.cfg.MinPasswordLength)+
 		`<button type=submit>Change password</button></form>`+
@@ -202,7 +206,7 @@ func (a *Auth) accountHTML(in *incoming, emailErr, passwordErr, totpErr string) 
 		`<h2>Google</h2>`+google+
 		`<h2>API tokens</h2><p class=muted>Create a bearer token for a script or another client.</p>`+
 		`<p class=links><a href="`+a.cfg.PathPrefix+`/api-tokens">Manage API tokens</a></p>`+
-		`<h2>Session</h2><form method=post action="`+a.cfg.PathPrefix+`/logout">`+csrfField(in.sess.CSRF())+
+		`<h2>Session</h2><form method=post action="`+a.cfg.PathPrefix+`/logout">`+csrfField(a.csrfToken(in.sess))+
 		`<button class=secondary type=submit>Sign out</button></form>`+
 		`<p class=links><a href="`+a.cfg.AfterSignInPath+`">Continue</a></p>`)
 }
@@ -213,7 +217,7 @@ func (a *Auth) totpChallengeHTML(in *incoming, errMsg string) string {
 		errorBlock = `<p class="error" role="alert">` + html.EscapeString(errMsg) + `</p>`
 	}
 	return a.page("Two-factor authentication", `<h1>Two-factor authentication</h1><p class=muted>Enter the code from your authenticator app, or one of your recovery codes.</p>`+errorBlock+
-		`<form method=post action="`+a.cfg.PathPrefix+`/totp">`+csrfField(in.sess.CSRF())+
+		`<form method=post action="`+a.cfg.PathPrefix+`/totp">`+csrfField(a.csrfToken(in.sess))+
 		`<label>Code<input type=text name=code inputmode=text autocomplete=one-time-code required autofocus></label>`+
 		`<button type=submit>Verify</button></form><p class=links><a href="`+a.cfg.PathPrefix+`/login">Back to sign in</a></p>`)
 }
@@ -227,7 +231,7 @@ func (a *Auth) totpSetupHTML(in *incoming, secret, uri, errMsg string) string {
 		`<p class=muted>Add this secret to your authenticator app, then enter the code it shows.</p>`+
 		`<p class=secret><code>`+html.EscapeString(secret)+`</code></p>`+
 		`<p class=links><a href="`+html.EscapeString(uri)+`">Open in an authenticator app</a></p>`+errorBlock+
-		`<form method=post action="`+a.cfg.PathPrefix+`/account/totp/confirm">`+csrfField(in.sess.CSRF())+
+		`<form method=post action="`+a.cfg.PathPrefix+`/account/totp/confirm">`+csrfField(a.csrfToken(in.sess))+
 		`<label>Authenticator code<input type=text name=code inputmode=text autocomplete=one-time-code required autofocus></label>`+
 		`<button type=submit>Turn on two-factor authentication</button></form>`+
 		`<p class=links><a href="`+a.cfg.PathPrefix+`/account">Cancel</a></p>`)

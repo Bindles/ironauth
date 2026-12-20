@@ -42,25 +42,34 @@ func VerifyTOTP(secret, code string, at time.Time) bool {
 }
 
 func (a *Auth) verifyTOTP(secret, code string, at time.Time) bool {
+	_, ok := a.verifyTOTPStep(secret, code, at)
+	return ok
+}
+
+func (a *Auth) verifyTOTPStep(secret, code string, at time.Time) (int64, bool) {
 	key, err := decodeTOTPSecret(secret)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	period := int64(a.cfg.TOTP.Period / time.Second)
 	if period < 1 {
 		period = 30
 	}
-	return matchesTOTP(key, code, uint64(at.Unix()/period), a.cfg.TOTP.Digits, a.cfg.TOTP.Skew)
+	step, ok := matchingTOTPStep(key, code, uint64(at.Unix()/period), a.cfg.TOTP.Digits, a.cfg.TOTP.Skew)
+	if !ok || step > uint64(1<<63-1) {
+		return 0, false
+	}
+	return int64(step), true
 }
 
-func matchesTOTP(key []byte, code string, counter uint64, digits, skew int) bool {
+func matchingTOTPStep(key []byte, code string, counter uint64, digits, skew int) (uint64, bool) {
 	code = strings.TrimSpace(code)
 	if len(code) != digits {
-		return false
+		return 0, false
 	}
 	for _, c := range code {
 		if c < '0' || c > '9' {
-			return false
+			return 0, false
 		}
 	}
 	for offset := -skew; offset <= skew; offset++ {
@@ -69,10 +78,29 @@ func matchesTOTP(key []byte, code string, counter uint64, digits, skew int) bool
 		}
 		candidate := hotp(key, counter+uint64(offset), digits)
 		if subtle.ConstantTimeCompare([]byte(candidate), []byte(code)) == 1 {
-			return true
+			return counter + uint64(offset), true
 		}
 	}
-	return false
+	return 0, false
+}
+
+func matchesTOTP(key []byte, code string, counter uint64, digits, skew int) bool {
+	_, ok := matchingTOTPStep(key, code, counter, digits, skew)
+	return ok
+}
+
+// consumeTOTPOrRecovery accepts a fresh authenticator step or, when the value
+// is not an authenticator code, an unused recovery code. A replayed
+// authenticator code is refused and does not fall through to recovery codes.
+func (a *Auth) consumeTOTPOrRecovery(ctx context.Context, u *User, code string, at time.Time) (bool, error) {
+	if step, ok := a.verifyTOTPStep(u.TOTPSecret, code, at); ok {
+		consumed, err := a.store.ConsumeTOTPStep(ctx, u.ID, step)
+		if err != nil {
+			return false, internalError(err)
+		}
+		return consumed, nil
+	}
+	return a.consumeTOTPRecovery(ctx, u, code)
 }
 
 func hotp(key []byte, counter uint64, digits int) string {
@@ -143,13 +171,16 @@ func (a *Auth) finishSignIn(ctx context.Context, u *User, remember bool, ip stri
 
 func (a *Auth) startTOTPChallenge(u *User, remember bool, ip string, sess *Session) {
 	a.clearTOTPChallenge(sess)
+	if err := a.clearScope(sess); err != nil {
+		sess.Destroy()
+	}
 	sess.Regenerate()
-	sess.Set(sessionTOTPUserID, strconv.FormatInt(u.ID, 10))
-	sess.Set(sessionTOTPVersion, strconv.Itoa(u.SessionVersion))
-	sess.Set(sessionTOTPStarted, strconv.FormatInt(a.now().Unix(), 10))
-	sess.Set(sessionTOTPRemember, strconv.FormatBool(remember))
-	sess.Set(sessionTOTPIP, ip)
-	sess.Set(sessionTOTPAttempts, "0")
+	sess.Set(a.scopedSessionKey(sessionTOTPUserID), strconv.FormatInt(u.ID, 10))
+	sess.Set(a.scopedSessionKey(sessionTOTPVersion), strconv.Itoa(u.SessionVersion))
+	sess.Set(a.scopedSessionKey(sessionTOTPStarted), strconv.FormatInt(a.now().Unix(), 10))
+	sess.Set(a.scopedSessionKey(sessionTOTPRemember), strconv.FormatBool(remember))
+	sess.Set(a.scopedSessionKey(sessionTOTPIP), ip)
+	sess.Set(a.scopedSessionKey(sessionTOTPAttempts), "0")
 }
 
 // SignInTOTP completes a pending password, magic-link or Google sign-in.
@@ -157,10 +188,10 @@ func (a *Auth) SignInTOTP(ctx context.Context, code, ip string, sess *Session) (
 	if sess == nil {
 		return nil, totpChallengeExpired()
 	}
-	idText := sess.Get(sessionTOTPUserID)
-	startedText := sess.Get(sessionTOTPStarted)
-	version := sess.Get(sessionTOTPVersion)
-	remember := sess.Get(sessionTOTPRemember) == "true"
+	idText := sess.Get(a.scopedSessionKey(sessionTOTPUserID))
+	startedText := sess.Get(a.scopedSessionKey(sessionTOTPStarted))
+	version := sess.Get(a.scopedSessionKey(sessionTOTPVersion))
+	remember := sess.Get(a.scopedSessionKey(sessionTOTPRemember)) == "true"
 	if idText == "" || startedText == "" || version == "" {
 		return nil, totpChallengeExpired()
 	}
@@ -169,7 +200,7 @@ func (a *Auth) SignInTOTP(ctx context.Context, code, ip string, sess *Session) (
 		a.clearTOTPChallenge(sess)
 		return nil, totpChallengeExpired()
 	}
-	if bound := sess.Get(sessionTOTPIP); bound != "" && bound != ip {
+	if bound := sess.Get(a.scopedSessionKey(sessionTOTPIP)); bound != "" && bound != ip {
 		a.clearTOTPChallenge(sess)
 		return nil, totpChallengeExpired()
 	}
@@ -195,15 +226,7 @@ func (a *Auth) SignInTOTP(ctx context.Context, code, ip string, sess *Session) (
 		return nil, lockedError()
 	}
 	code = strings.TrimSpace(code)
-	if a.verifyTOTP(u.TOTPSecret, code, a.now()) {
-		signIn, err := a.completeSignIn(ctx, u, remember, ip, sess)
-		if err != nil {
-			return nil, err
-		}
-		a.clearTOTPChallenge(sess)
-		return signIn, nil
-	}
-	used, err := a.consumeTOTPRecovery(ctx, u, code)
+	used, err := a.consumeTOTPOrRecovery(ctx, u, code, a.now())
 	if err != nil {
 		return nil, err
 	}
@@ -215,13 +238,13 @@ func (a *Auth) SignInTOTP(ctx context.Context, code, ip string, sess *Session) (
 		a.clearTOTPChallenge(sess)
 		return signIn, nil
 	}
-	attempts, _ := strconv.Atoi(sess.Get(sessionTOTPAttempts))
+	attempts, _ := strconv.Atoi(sess.Get(a.scopedSessionKey(sessionTOTPAttempts)))
 	attempts++
 	if attempts >= maxTOTPAttempts {
 		a.clearTOTPChallenge(sess)
 		return nil, &Error{Status: 429, Message: "Too many codes. Sign in again."}
 	}
-	sess.Set(sessionTOTPAttempts, strconv.Itoa(attempts))
+	sess.Set(a.scopedSessionKey(sessionTOTPAttempts), strconv.Itoa(attempts))
 	return nil, &Error{Status: 422, Message: "That code is not valid.", Fields: map[string]string{"code": "is not valid"}}
 }
 
@@ -233,7 +256,7 @@ func (a *Auth) clearTOTPChallenge(sess *Session) {
 		sessionTOTPUserID, sessionTOTPVersion, sessionTOTPStarted,
 		sessionTOTPRemember, sessionTOTPIP, sessionTOTPAttempts,
 	} {
-		sess.Remove(key)
+		sess.Remove(a.scopedSessionKey(key))
 	}
 }
 
@@ -262,6 +285,7 @@ func (a *Auth) BeginTOTP(ctx context.Context, userID int64) (secret, uri string,
 		"totp_secret":          secret,
 		"totp_enabled_at":      time.Time{},
 		"totp_recovery_hashes": "",
+		"totp_last_used_step":  int64(0),
 	}); err != nil {
 		return "", "", internalError(err)
 	}
@@ -308,19 +332,18 @@ func (a *Auth) DisableTOTP(ctx context.Context, userID int64, code string) error
 	if u.TOTPEnabledAt.IsZero() {
 		return &Error{Status: 409, Message: "Two-factor authentication is not on."}
 	}
-	if !a.verifyTOTP(u.TOTPSecret, code, a.now()) {
-		used, err := a.consumeTOTPRecovery(ctx, u, code)
-		if err != nil {
-			return err
-		}
-		if !used {
-			return fieldError("code", "is not valid")
-		}
+	used, err := a.consumeTOTPOrRecovery(ctx, u, code, a.now())
+	if err != nil {
+		return err
+	}
+	if !used {
+		return fieldError("code", "is not valid")
 	}
 	if err := a.store.UpdateUserFields(ctx, u.ID, map[string]any{
 		"totp_secret":          "",
 		"totp_enabled_at":      time.Time{},
 		"totp_recovery_hashes": "",
+		"totp_last_used_step":  int64(0),
 	}); err != nil {
 		return internalError(err)
 	}
@@ -337,14 +360,12 @@ func (a *Auth) RegenerateTOTPRecoveryCodes(ctx context.Context, userID int64, co
 	if u.TOTPEnabledAt.IsZero() {
 		return nil, &Error{Status: 409, Message: "Two-factor authentication is not on."}
 	}
-	if !a.verifyTOTP(u.TOTPSecret, code, a.now()) {
-		used, err := a.consumeTOTPRecovery(ctx, u, code)
-		if err != nil {
-			return nil, err
-		}
-		if !used {
-			return nil, fieldError("code", "is not valid")
-		}
+	used, err := a.consumeTOTPOrRecovery(ctx, u, code, a.now())
+	if err != nil {
+		return nil, err
+	}
+	if !used {
+		return nil, fieldError("code", "is not valid")
 	}
 	codes, hashes, err := generateRecoveryCodes(a.cfg.TOTP.RecoveryCodes)
 	if err != nil {

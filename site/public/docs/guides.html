@@ -141,10 +141,10 @@ the queue is used.</li>
 <code>totp_recovery_hashes</code>; treat a dump as sensitive.</li>
 </ul>
 <h2 id="a-sql-store">A SQL store</h2>
-<p><code>Store</code> is a small interface, but five methods carry the concurrency rules:
-<code>CreateUser</code>, <code>UpdateUser</code>, <code>UpdateUserFields</code>, <code>ConsumeToken</code> and
-<code>SetPassword</code>. The service uses <code>UpdateUserFields</code> so a sign-in counter cannot
-overwrite a password reset that landed while the request was in flight.</p>
+<p><code>Store</code> is a small interface, but six methods carry the concurrency rules:
+<code>CreateUser</code>, <code>UpdateUser</code>, <code>UpdateUserFields</code>, <code>ConsumeToken</code>, <code>SetPassword</code>
+and <code>ConsumeTOTPStep</code>. The service uses <code>UpdateUserFields</code> so a sign-in counter
+cannot overwrite a password reset that landed while the request was in flight.</p>
 <h3 id="postgresql-schema">PostgreSQL schema</h3>
 <pre><code class="language-sql">create table auth_users (
     id                  bigserial primary key,
@@ -164,6 +164,7 @@ overwrite a password reset that landed while the request was in flight.</p>
     totp_secret         text not null default &#39;&#39;,
     totp_enabled_at     timestamptz,
     totp_recovery_hashes text not null default &#39;&#39;,
+    totp_last_used_step bigint not null default 0,
     created_at          timestamptz not null,
     updated_at          timestamptz not null
 );
@@ -198,6 +199,73 @@ create index auth_api_tokens_user on auth_api_tokens (user_id);
 </code></pre>
 <p>Store every timestamp in UTC. <code>time.Time</code> values from the package are UTC
 except for values a caller supplies.</p>
+<h3 id="scoped-auth-and-sql-stores">Scoped auth and SQL stores</h3>
+<p>One auth scope owns one table set. The default <code>user</code> scope keeps the
+unprefixed names above and an empty <code>Config.TablePrefix</code>. A named scope uses
+its <code>Config.TablePrefix</code> (default <code>&lt;scope&gt;_</code>) on <strong>every</strong> table and index:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Scope</th>
+<th>Users</th>
+<th>One-time tokens</th>
+<th>API tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>user</code></td>
+<td><code>auth_users</code></td>
+<td><code>auth_tokens</code></td>
+<td><code>auth_api_tokens</code></td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td><code>admin_auth_users</code></td>
+<td><code>admin_auth_tokens</code></td>
+<td><code>admin_auth_api_tokens</code></td>
+</tr>
+</tbody></table></div>
+<p>Foreign keys point at that scope&#39;s user table. Do not add a shared <code>scope</code>
+column: a missing filter must not become a cross-scope login. The same email
+is a separate row in each scope&#39;s user table. In Go, create one <code>Store</code> per
+scope, pass its <code>TablePrefix</code>, and mount the services with <code>NewRegistry</code>.
+<code>MemoryStore</code> isolates scopes only when each scope gets its own instance.</p>
+<p>Add a named scope with an idempotent migration that creates only that
+scope&#39;s tables and indexes:</p>
+<pre><code class="language-sql">begin;
+create table if not exists admin_auth_users (
+    id bigserial primary key,
+    email text not null unique
+    -- the same columns as auth_users (including totp_last_used_step)
+);
+create table if not exists admin_auth_tokens (
+    id bigserial primary key,
+    user_id bigint not null references admin_auth_users (id) on delete cascade,
+    purpose text not null,
+    digest text not null unique,
+    expires_at timestamptz not null
+);
+create table if not exists admin_auth_api_tokens (
+    id bigserial primary key,
+    user_id bigint not null references admin_auth_users (id) on delete cascade,
+    name text not null default &#39;API token&#39;,
+    digest text not null unique,
+    expires_at timestamptz not null,
+    last_used_at timestamptz,
+    created_at timestamptz not null,
+    updated_at timestamptz not null
+);
+create index if not exists admin_auth_tokens_user_purpose
+    on admin_auth_tokens (user_id, purpose);
+create index if not exists admin_auth_api_tokens_user
+    on admin_auth_api_tokens (user_id);
+commit;
+</code></pre>
+<p>Add the scope&#39;s unique indexes with the same prefix. On SQLite, enable
+<code>PRAGMA foreign_keys = ON</code> on every connection and use the same prefixed table
+and index names. Rollback drops only the scope&#39;s tables and indexes; the
+<code>user</code> tables are untouched. The session envelope (<code>auth.v2</code>) lives in the
+session store, not in these tables, so a new scope does not migrate sessions.</p>
 <h3 id="api-token-storage">API token storage</h3>
 <p>An API token is a bearer credential. Store the SHA-256 <code>digest</code>, never the raw
 value: the raw value is shown once, when it is issued. Keep <code>digest</code> unique and
@@ -237,6 +305,30 @@ statement:</p>
 </code></pre>
 <p>On MySQL without <code>DELETE ... RETURNING</code>, use a transaction: <code>SELECT ... FOR UPDATE</code>, then <code>DELETE</code>, then commit. A lookup followed by a separate delete is
 a replay race.</p>
+<h3 id="consumetotpstep-must-be-atomic">ConsumeTOTPStep must be atomic</h3>
+<p>An authenticator code is one-use. Make the compare-and-set one statement and
+check the affected row count:</p>
+<pre><code class="language-go">func (s *SQLStore) ConsumeTOTPStep(ctx context.Context, userID, step int64) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `
+		update `+s.table(&quot;users&quot;)+`
+		set totp_last_used_step = $1, updated_at = now()
+		where id = $2 and totp_last_used_step &lt; $1`, step, userID)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+</code></pre>
+<p>Zero affected rows means the step was already spent or the user is missing;
+return <code>false, nil</code>. A whole-row <code>UpdateUser</code> must not lower
+<code>totp_last_used_step</code> (exclude the column or use
+<code>greatest(totp_last_used_step, $n)</code>). Only <code>BeginTOTP</code> and <code>DisableTOTP</code> reset
+it to <code>int64(0)</code> through <code>UpdateUserFields</code>; <code>ConfirmTOTP</code> does not consume a
+step.</p>
 <h3 id="updateuserfields-must-be-a-whitelist">UpdateUserFields must be a whitelist</h3>
 <p>Never build a column name from a request. The package only sends the documented
 snake_case names; reject anything else:</p>
@@ -257,6 +349,7 @@ snake_case names; reject anything else:</p>
 	&quot;totp_secret&quot;:         &quot;totp_secret&quot;,
 	&quot;totp_enabled_at&quot;:     &quot;totp_enabled_at&quot;,
 	&quot;totp_recovery_hashes&quot;: &quot;totp_recovery_hashes&quot;,
+	&quot;totp_last_used_step&quot;: &quot;totp_last_used_step&quot;,
 }
 
 func (s *SQLStore) UpdateUserFields(ctx context.Context, id int64, fields map[string]any) error {
@@ -368,7 +461,9 @@ process has its own sessions. For more than one process:</p>
 </ul>
 <p>The package does not ship a shared session implementation. <code>Config.Sessions</code> is
 a concrete <code>*SessionStore</code>, not an interface, so a shared store is a source
-change, not a drop-in adapter. Plan for it before scaling out.</p>
+change, not a drop-in adapter. Plan for it before scaling out. Scoped auth uses
+the same in-memory store; each scope normally has its own session cookie and
+store, and <code>NewRegistry</code> rejects duplicate cookie names.</p>
 <p>Two requests that load the same session both write their own copy; the last
 commit wins. Keep session writes per request, or lock at the application level
 when two writes must be ordered.</p>
@@ -496,9 +591,12 @@ hashed and stored as a newline-separated list. A store that implements
 <ul>
 <li>Serve auth over HTTPS. <code>SecureCookies</code> only marks cookies; it does not
 provide TLS.</li>
-<li>Use a durable store with the unique indexes and the atomic <code>ConsumeToken</code>.
-Implement <code>TOTPRecoveryConsumer</code> with the same atomicity if recovery codes
-are enabled and more than one process serves the account.</li>
+<li>Use a durable store with the unique indexes, the atomic <code>ConsumeToken</code> and
+the atomic <code>ConsumeTOTPStep</code>. Implement <code>TOTPRecoveryConsumer</code> with the same
+atomicity if recovery codes are enabled and more than one process serves the
+account.</li>
+<li>Give each auth scope its own store and prefixed tables. Never share one
+account table between scopes, and keep <code>auth.v2</code> envelope parsing fail-closed.</li>
 <li>Set <code>BaseURL</code> to the public origin. A localhost base URL mails broken links.</li>
 <li>Use a real mailer, and keep message bodies out of logs.</li>
 <li>Put a rate limit in front of <code>/auth/login</code>, <code>/auth/password/forgot</code>,

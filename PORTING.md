@@ -29,9 +29,10 @@ The source of truth is the Rust auth module in
 | `totp.rs` | authenticator codes, challenges and recovery codes | `totp.go` |
 | `account.rs` | email, password and Google-link changes | `account.go` |
 | `oauth.rs` | Google authorization code + PKCE | `oauth.go` |
+| `session_envelope.rs`, `registry.rs` | `auth.v2` scope envelope and per-scope registry | `scopes.go` |
 | `mailer.rs` | delivery seam and memory mailer | `types.go`, `mail.go` (SMTP and queue) |
 | `migration.rs` | the `auth_tokens` table | not ported; see [GUIDES.md](GUIDES.md) |
-| `tests.rs` | Rust auth tests | `auth_test.go`, `features_test.go`, `api_token_test.go`, `http_tokens_test.go`, `throttle_test.go` (Go suite) |
+| `tests.rs` | Rust auth tests | `auth_test.go`, `features_test.go`, `api_token_test.go`, `http_tokens_test.go`, `throttle_test.go`, `scopes_test.go`, `totp_replay_test.go` (Go suite) |
 
 The Go port is a standalone module, `github.com/Bindles/ironauth`, so an
 application can fetch the package without a Rust toolchain or the rest of the
@@ -42,8 +43,10 @@ behaviour; this document is the design record, not a day-by-day diary.
 
 | Rust | Go |
 |---|---|
-| `AuthConfig` struct | `Config` struct |
+| `AuthConfig` struct | `Config` struct (including `Scope`, `TablePrefix`) |
 | `Auth::new(db, sessions, config)` | `auth.New(config)` |
+| `AuthRegistry` / `resolve_scope_fields` | `NewRegistry`, `DefaultConfigForScope`, `resolveScopeFields` |
+| `ScopeEnvelope` / `auth.v2` | `ScopeEnvelope`, `ParseScopeEnvelope`, `EnvelopeKey` |
 | `Arc<dyn Mailer>` | `Mailer` interface |
 | `Adapter`/ORM user table | `Store` interface |
 | `SessionStore` | `SessionStore` |
@@ -79,6 +82,16 @@ covered by tests:
   `RequestGuard`, and revocation on a password change or reset. A token does
   not bypass a lockout. Signed-in users issue, list and revoke tokens from the
   `api-tokens` HTML page or the same JSON routes.
+- **Scoped auth**: `Config.Scope` and `NewRegistry` run the default `user`
+  mount (`/auth`) and named scopes (`/<scope>/auth`) side by side. Each scope
+  has its own store, mailer, cookies and CSRF token; signed-in scopes share the
+  `auth.v2` JSON envelope in one session. The legacy flat keys read as `user`
+  and migrate on the next auth write. Malformed, duplicate-key, oversized or
+  partial envelopes fail closed for every scope. Sign-out, rotation, stale
+  cleanup, remember tokens, API tokens, TOTP challenges, OAuth state and mail
+  links are scope-bound. One-use TOTP steps are enforced through the atomic
+  `Store.ConsumeTOTPStep` and `User.TOTPLastUsedStep`; replay is refused on
+  sign-in, disable and recovery-code regeneration.
 - **CSRF** on every state-changing route, in the form or `X-CSRF-Token`,
   compared in constant time.
 - **Lockout**: `MaxAttempts` failures lock the account, increment
@@ -143,6 +156,11 @@ OAuth and the migrations. The Go suite is organised around the same risks:
   routes and their CSRF checks, and Bearer-header parsing.
 - Session regeneration, throttle-map capacity, validation and the session
   policy.
+- Scoped envelopes, legacy migration, registry collisions, cross-scope
+  isolation for sessions, CSRF, remember tokens, API tokens, TOTP challenges,
+  OAuth state and mail links, the one-use TOTP replay guard including
+  concurrent replay, re-enrollment and store compare-and-set rules, and the
+  shared `auth.scopes` conformance vector.
 
 The tests use a fake Google exchanger and `MemoryMailer`; nothing in the unit
 suite needs a network or a database. The package's `go test -race ./...` run is
@@ -152,8 +170,10 @@ part of the release check.
 
 It does not port the ORM, migrations, templates, the Rust `Auth` middleware for
 iron controllers, or the `oauth` Cargo feature boundary. It does not add
-WebAuthn (see [DECISIONS.md](DECISIONS.md)), an admin UI or a multi-provider
-table. Those are application products or policy, not auth core.
+WebAuthn (see [DECISIONS.md](DECISIONS.md)), an admin UI, a shared multi-process
+`SessionBackend`, or a multi-provider table. Those are application products or
+policy, not auth core; shared session storage stays an explicit gap in
+[PARITY.md](PARITY.md).
 
 ## How to extend it
 
@@ -168,6 +188,7 @@ table. Those are application products or policy, not auth core.
   provider-specific exchanger and a second callback route. The current service
   is deliberately Google-shaped; a provider table is a larger change.
 - **A shared session store:** `Config.Sessions` is a concrete `*SessionStore`.
-  Changing it to an interface is the source change to make first.
+  Changing it to an interface is the source change to make first. Scoped auth
+  works with the in-memory store today with one store and cookie name per scope.
 - **Another page design:** the HTML builders are in `http.go` and
   `http_tokens.go`; keep the CSRF field and the `no-store` headers.

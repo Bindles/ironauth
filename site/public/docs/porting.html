@@ -195,6 +195,11 @@ contract is <a href="/docs/parity">PARITY.md</a>; this file records how the Go s
 <td><code>oauth.go</code></td>
 </tr>
 <tr>
+<td><code>session_envelope.rs</code>, <code>registry.rs</code></td>
+<td><code>auth.v2</code> scope envelope and per-scope registry</td>
+<td><code>scopes.go</code></td>
+</tr>
+<tr>
 <td><code>mailer.rs</code></td>
 <td>delivery seam and memory mailer</td>
 <td><code>types.go</code>, <code>mail.go</code> (SMTP and queue)</td>
@@ -207,7 +212,7 @@ contract is <a href="/docs/parity">PARITY.md</a>; this file records how the Go s
 <tr>
 <td><code>tests.rs</code></td>
 <td>Rust auth tests</td>
-<td><code>auth_test.go</code>, <code>features_test.go</code>, <code>api_token_test.go</code>, <code>http_tokens_test.go</code>, <code>throttle_test.go</code> (Go suite)</td>
+<td><code>auth_test.go</code>, <code>features_test.go</code>, <code>api_token_test.go</code>, <code>http_tokens_test.go</code>, <code>throttle_test.go</code>, <code>scopes_test.go</code>, <code>totp_replay_test.go</code> (Go suite)</td>
 </tr>
 </tbody></table></div>
 <p>The Go port is a standalone module, <code>github.com/Bindles/ironauth</code>, so an
@@ -224,11 +229,19 @@ behaviour; this document is the design record, not a day-by-day diary.</p>
 </thead>
 <tbody><tr>
 <td><code>AuthConfig</code> struct</td>
-<td><code>Config</code> struct</td>
+<td><code>Config</code> struct (including <code>Scope</code>, <code>TablePrefix</code>)</td>
 </tr>
 <tr>
 <td><code>Auth::new(db, sessions, config)</code></td>
 <td><code>auth.New(config)</code></td>
+</tr>
+<tr>
+<td><code>AuthRegistry</code> / <code>resolve_scope_fields</code></td>
+<td><code>NewRegistry</code>, <code>DefaultConfigForScope</code>, <code>resolveScopeFields</code></td>
+</tr>
+<tr>
+<td><code>ScopeEnvelope</code> / <code>auth.v2</code></td>
+<td><code>ScopeEnvelope</code>, <code>ParseScopeEnvelope</code>, <code>EnvelopeKey</code></td>
 </tr>
 <tr>
 <td><code>Arc&lt;dyn Mailer&gt;</code></td>
@@ -290,6 +303,16 @@ SHA-256 digest, with an expiry, a last-used time, explicit revocation, a
 <code>RequestGuard</code>, and revocation on a password change or reset. A token does
 not bypass a lockout. Signed-in users issue, list and revoke tokens from the
 <code>api-tokens</code> HTML page or the same JSON routes.</li>
+<li><strong>Scoped auth</strong>: <code>Config.Scope</code> and <code>NewRegistry</code> run the default <code>user</code>
+mount (<code>/auth</code>) and named scopes (<code>/&lt;scope&gt;/auth</code>) side by side. Each scope
+has its own store, mailer, cookies and CSRF token; signed-in scopes share the
+<code>auth.v2</code> JSON envelope in one session. The legacy flat keys read as <code>user</code>
+and migrate on the next auth write. Malformed, duplicate-key, oversized or
+partial envelopes fail closed for every scope. Sign-out, rotation, stale
+cleanup, remember tokens, API tokens, TOTP challenges, OAuth state and mail
+links are scope-bound. One-use TOTP steps are enforced through the atomic
+<code>Store.ConsumeTOTPStep</code> and <code>User.TOTPLastUsedStep</code>; replay is refused on
+sign-in, disable and recovery-code regeneration.</li>
 <li><strong>CSRF</strong> on every state-changing route, in the form or <code>X-CSRF-Token</code>,
 compared in constant time.</li>
 <li><strong>Lockout</strong>: <code>MaxAttempts</code> failures lock the account, increment
@@ -353,6 +376,11 @@ digest rules.</li>
 routes and their CSRF checks, and Bearer-header parsing.</li>
 <li>Session regeneration, throttle-map capacity, validation and the session
 policy.</li>
+<li>Scoped envelopes, legacy migration, registry collisions, cross-scope
+isolation for sessions, CSRF, remember tokens, API tokens, TOTP challenges,
+OAuth state and mail links, the one-use TOTP replay guard including
+concurrent replay, re-enrollment and store compare-and-set rules, and the
+shared <code>auth.scopes</code> conformance vector.</li>
 </ul>
 <p>The tests use a fake Google exchanger and <code>MemoryMailer</code>; nothing in the unit
 suite needs a network or a database. The package&#39;s <code>go test -race ./...</code> run is
@@ -360,8 +388,10 @@ part of the release check.</p>
 <h2 id="what-the-port-does-not-do">What the port does not do</h2>
 <p>It does not port the ORM, migrations, templates, the Rust <code>Auth</code> middleware for
 iron controllers, or the <code>oauth</code> Cargo feature boundary. It does not add
-WebAuthn (see <a href="/docs/decisions">DECISIONS.md</a>), an admin UI or a multi-provider
-table. Those are application products or policy, not auth core.</p>
+WebAuthn (see <a href="/docs/decisions">DECISIONS.md</a>), an admin UI, a shared multi-process
+<code>SessionBackend</code>, or a multi-provider table. Those are application products or
+policy, not auth core; shared session storage stays an explicit gap in
+<a href="/docs/parity">PARITY.md</a>.</p>
 <h2 id="how-to-extend-it">How to extend it</h2>
 <ul>
 <li><strong>Another database:</strong> implement <code>Store</code>. Follow the four concurrency rules in
@@ -375,7 +405,8 @@ one challenge helper shared by every sign-in path.</li>
 provider-specific exchanger and a second callback route. The current service
 is deliberately Google-shaped; a provider table is a larger change.</li>
 <li><strong>A shared session store:</strong> <code>Config.Sessions</code> is a concrete <code>*SessionStore</code>.
-Changing it to an interface is the source change to make first.</li>
+Changing it to an interface is the source change to make first. Scoped auth
+works with the in-memory store today with one store and cookie name per scope.</li>
 <li><strong>Another page design:</strong> the HTML builders are in <code>http.go</code> and
 <code>http_tokens.go</code>; keep the CSRF field and the <code>no-store</code> headers.</li>
 </ul>

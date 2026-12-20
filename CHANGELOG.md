@@ -6,6 +6,37 @@ All notable changes to `ironauth` are recorded here. The format follows
 
 ## Unreleased
 
+- Scoped auth: `Config.Scope`, `Config.TablePrefix`, `DefaultConfigForScope`,
+  `ValidScopeName`, `NewRegistry` and the `Registry` multi-mount handler. The
+  default `user` scope keeps `/auth`; a named scope defaults to `/<scope>/auth`,
+  `_iron_auth_<scope>_session` and `<scope>_` table prefix. Duplicate scope
+  names, route prefixes and session/remember cookie names fail at startup.
+- The `auth.v2` session envelope (`EnvelopeKey`, `ParseScopeEnvelope`,
+  `ScopeEnvelope`, `ScopeSession`) keeps one entry per signed-in scope with
+  its own `session_version`, CSRF token and start time inside one 16 KiB JSON
+  value. Malformed JSON, wrong types, duplicate keys, unsupported versions or
+  one bad entry fail closed for every scope; a malformed envelope never falls
+  back to legacy keys. Legacy flat keys read as `user` and migrate on the next
+  auth write. Sign-in, rotation, stale cleanup, sign-out, remember tokens, API
+  tokens, TOTP challenges, OAuth state, CSRF checks and mail links act only on
+  the serving scope. A user-scope CSRF token, remember token, API token or
+  OAuth state cannot authenticate the admin scope; last sign-out writes
+  `{"v":2,"scopes":{}}`.
+- `conformance` runs the shared scoped case
+  `scopes-sign-in-and-logout-isolation` through `NewRegistry`; `auth.scopes`
+  passes in Go.
+- **Breaking default change:** `MinPasswordLength` now defaults to 15 (was 12)
+  to match Rust; set it explicitly to keep 12.
+- **Breaking store change:** `Store` gains required
+  `ConsumeTOTPStep(ctx, userID, step int64) (bool, error)`. `User` gains
+  `TOTPLastUsedStep int64` and the SQL column is
+  `totp_last_used_step bigint not null default 0`. `MemoryStore` performs the
+  compare-and-set under its mutex; a whole-row `UpdateUser` cannot lower the
+  step. Authenticator codes are one-use for sign-in, TOTP disable and
+  recovery-code regeneration; enrollment still verifies without consuming the
+  step. Replays return 422 (and spend a challenge attempt, so the fifth is
+  429); an unused recovery code still works after a replay. Begin/Disable
+  reset the step for re-enrollment.
 - API tokens for non-browser clients: `IssueAPIToken`, `RevokeAPIToken`,
   `AuthenticateAPIToken` and `RequestGuard`. Only the SHA-256 digest is stored;
   tokens expire, record their last use, and are revoked by a password change or

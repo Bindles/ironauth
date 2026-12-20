@@ -128,8 +128,8 @@ func (a *Auth) read(w http.ResponseWriter, r *http.Request) *incoming {
 	if err != nil {
 		u = nil
 	}
-	if u == nil && in.sess.Get(sessionUserID) != "" {
-		ClearStale(in.sess)
+	if u == nil && a.hasScopeEntry(in.sess) {
+		a.clearStaleScope(in.sess)
 	}
 	if u == nil && in.rememberRaw != "" {
 		resumed, rerr := a.Resume(r.Context(), in.rememberRaw, in.sess)
@@ -189,7 +189,7 @@ func (a *Auth) csrfValid(in *incoming) bool {
 	if submitted == "" {
 		submitted = in.r.Header.Get("X-CSRF-Token")
 	}
-	return submitted != "" && constantTimeEqual(submitted, in.sess.CSRF())
+	return submitted != "" && constantTimeEqual(submitted, a.csrfToken(in.sess))
 }
 
 func (a *Auth) finish(w http.ResponseWriter, in *incoming, rep *reply) {
@@ -328,7 +328,7 @@ func (a *Auth) register(in *incoming) *reply {
 		if in.wantsJSON {
 			return jsonReply(http.StatusCreated, map[string]any{"user": user, "confirmation_required": true})
 		}
-		return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "We sent a confirmation link to "+user.Email+".", "/login", "Sign in"))
+		return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "We sent a confirmation link to "+user.Email+".", a.cfg.PathPrefix+"/login", "Sign in"))
 	}
 	_, err = a.SignIn(in.r.Context(), user.Email, in.field("password"), false, in.clientIP, in.sess)
 	if err != nil {
@@ -362,7 +362,7 @@ func (a *Auth) forgot(in *incoming) *reply {
 	if in.wantsJSON {
 		return jsonReply(http.StatusOK, map[string]string{"message": "If that address has an account, a reset link is on its way."})
 	}
-	return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "If that address has an account, a reset link is on its way.", "/login", "Back to sign in"))
+	return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "If that address has an account, a reset link is on its way.", a.cfg.PathPrefix+"/login", "Back to sign in"))
 }
 
 func (a *Auth) resetPage(in *incoming) *reply {
@@ -398,7 +398,7 @@ func (a *Auth) confirmation(in *incoming) *reply {
 		if _, err := a.Confirm(in.r.Context(), in.token()); err != nil {
 			return a.authError(in, err, "")
 		}
-		return htmlReply(http.StatusOK, a.messageHTML("Email confirmed", "Your address is confirmed. You can sign in now.", "/login", "Sign in"))
+		return htmlReply(http.StatusOK, a.messageHTML("Email confirmed", "Your address is confirmed. You can sign in now.", a.cfg.PathPrefix+"/login", "Sign in"))
 	}
 	return htmlReply(http.StatusOK, a.emailHTML(in, "Resend confirmation", "Enter your address and we will send another confirmation link.", a.cfg.PathPrefix+"/confirmation", "Resend link"))
 }
@@ -408,7 +408,7 @@ func (a *Auth) resendConfirmation(in *incoming) *reply {
 	if in.wantsJSON {
 		return jsonReply(http.StatusOK, map[string]string{"message": "If that address needs confirming, a new link is on its way."})
 	}
-	return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "If that address needs confirming, a new link is on its way.", "/login", "Back to sign in"))
+	return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "If that address needs confirming, a new link is on its way.", a.cfg.PathPrefix+"/login", "Back to sign in"))
 }
 
 func (a *Auth) unlock(in *incoming) *reply {
@@ -416,7 +416,7 @@ func (a *Auth) unlock(in *incoming) *reply {
 		if _, err := a.Unlock(in.r.Context(), in.token()); err != nil {
 			return a.authError(in, err, "")
 		}
-		return htmlReply(http.StatusOK, a.messageHTML("Account unlocked", "You can sign in again.", "/login", "Sign in"))
+		return htmlReply(http.StatusOK, a.messageHTML("Account unlocked", "You can sign in again.", a.cfg.PathPrefix+"/login", "Sign in"))
 	}
 	return htmlReply(http.StatusOK, a.emailHTML(in, "Unlock your account", "Enter your address and we will send an unlock link if the account is locked.", a.cfg.PathPrefix+"/unlock", "Send unlock link"))
 }
@@ -426,7 +426,7 @@ func (a *Auth) requestUnlock(in *incoming) *reply {
 	if in.wantsJSON {
 		return jsonReply(http.StatusOK, map[string]string{"message": "If that account is locked, an unlock link is on its way."})
 	}
-	return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "If that account is locked, an unlock link is on its way.", "/login", "Back to sign in"))
+	return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "If that account is locked, an unlock link is on its way.", a.cfg.PathPrefix+"/login", "Back to sign in"))
 }
 
 func (a *Auth) magic(in *incoming) *reply {
@@ -448,7 +448,7 @@ func (a *Auth) requestMagic(in *incoming) *reply {
 	if in.wantsJSON {
 		return jsonReply(http.StatusOK, map[string]string{"message": "If that address has an account, a sign-in link is on its way."})
 	}
-	return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "If that address has an account, a sign-in link is on its way.", "/login", "Back to sign in"))
+	return htmlReply(http.StatusOK, a.messageHTML("Check your inbox", "If that address has an account, a sign-in link is on its way.", a.cfg.PathPrefix+"/login", "Back to sign in"))
 }
 
 func (a *Auth) session(in *incoming) *reply {
@@ -457,7 +457,7 @@ func (a *Auth) session(in *incoming) *reply {
 		if in.user != nil {
 			user = *in.user
 		}
-		return jsonReply(http.StatusOK, map[string]any{"user": user, "csrf_token": in.sess.CSRF()})
+		return jsonReply(http.StatusOK, map[string]any{"user": user, "csrf_token": a.csrfToken(in.sess)})
 	}
 	return a.accountPage(in)
 }
@@ -526,7 +526,7 @@ func (a *Auth) loginHTML(in *incoming, email, errMsg string) string {
 		google = `<a class="google" href="` + a.cfg.PathPrefix + `/oauth/google/start">Continue with Google</a>`
 	}
 	return a.page("Sign in", `<h1>Welcome back</h1><p class=muted>Sign in to `+html.EscapeString(a.cfg.AppName)+`.</p>`+errorBlock+
-		`<form method=post action="`+a.cfg.PathPrefix+`/login">`+csrfField(in.sess.CSRF())+
+		`<form method=post action="`+a.cfg.PathPrefix+`/login">`+csrfField(a.csrfToken(in.sess))+
 		`<label>Email<input type=email name=email value="`+html.EscapeString(email)+`" autocomplete=email required autofocus></label>`+
 		`<label>Password<input type=password name=password autocomplete=current-password required></label>`+
 		`<label class=check><input type=checkbox name=remember_me value=1> Keep me signed in</label>`+
@@ -541,7 +541,7 @@ func (a *Auth) registerHTML(in *incoming, email, errMsg string) string {
 	}
 	min := a.cfg.MinPasswordLength
 	return a.page("Create account", `<h1>Create your account</h1><p class=muted>One email, one password, no ceremony.</p>`+errorBlock+
-		`<form method=post action="`+a.cfg.PathPrefix+`/register">`+csrfField(in.sess.CSRF())+
+		`<form method=post action="`+a.cfg.PathPrefix+`/register">`+csrfField(a.csrfToken(in.sess))+
 		`<label>Email<input type=email name=email value="`+html.EscapeString(email)+`" autocomplete=email required autofocus></label>`+
 		fmt.Sprintf(`<label>Password<input type=password name=password autocomplete=new-password minlength=%d required></label>`, min)+
 		fmt.Sprintf(`<label>Confirm password<input type=password name=password_confirmation autocomplete=new-password minlength=%d required></label>`, min)+
@@ -550,7 +550,7 @@ func (a *Auth) registerHTML(in *incoming, email, errMsg string) string {
 
 func (a *Auth) emailHTML(in *incoming, title, intro, action, submit string) string {
 	return a.page(title, `<h1>`+html.EscapeString(title)+`</h1><p class=muted>`+html.EscapeString(intro)+`</p>`+
-		`<form method=post action="`+html.EscapeString(action)+`">`+csrfField(in.sess.CSRF())+
+		`<form method=post action="`+html.EscapeString(action)+`">`+csrfField(a.csrfToken(in.sess))+
 		`<label>Email<input type=email name=email autocomplete=email required autofocus></label><button type=submit>`+html.EscapeString(submit)+`</button></form>`+
 		`<p class=links><a href="`+a.cfg.PathPrefix+`/login">Back to sign in</a></p>`)
 }
@@ -562,7 +562,7 @@ func (a *Auth) resetHTML(in *incoming, token, errMsg string) string {
 	}
 	min := a.cfg.MinPasswordLength
 	return a.page("Choose password", `<h1>Choose a new password</h1><p class=muted>The link works once. Older sessions are signed out when you save.</p>`+errorBlock+
-		`<form method=post action="`+a.cfg.PathPrefix+`/password/reset">`+csrfField(in.sess.CSRF())+`<input type=hidden name=token value="`+html.EscapeString(token)+`">`+
+		`<form method=post action="`+a.cfg.PathPrefix+`/password/reset">`+csrfField(a.csrfToken(in.sess))+`<input type=hidden name=token value="`+html.EscapeString(token)+`">`+
 		fmt.Sprintf(`<label>New password<input type=password name=password autocomplete=new-password minlength=%d required autofocus></label>`, min)+
 		fmt.Sprintf(`<label>Confirm password<input type=password name=password_confirmation autocomplete=new-password minlength=%d required></label>`, min)+
 		`<button type=submit>Save password</button></form><p class=links><a href="`+a.cfg.PathPrefix+`/login">Back to sign in</a></p>`)

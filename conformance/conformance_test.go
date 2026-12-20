@@ -26,8 +26,9 @@ type fixture struct {
 }
 
 type testCase struct {
-	Name  string `json:"name"`
-	Steps []step `json:"steps"`
+	Name   string   `json:"name"`
+	Scopes []string `json:"scopes"`
+	Steps  []step   `json:"steps"`
 }
 
 type step struct {
@@ -82,22 +83,46 @@ func fixturePath() string {
 func runCase(t *testing.T, tc testCase, throttleAttempts int) {
 	t.Helper()
 
-	cfg := auth.DefaultConfig()
-	cfg.BaseURL = "http://example.test"
-	cfg.Store = auth.NewMemoryStore()
-	cfg.Mailer = auth.NewMemoryMailer()
-	// The fixture supplies client_ip as a host-trusted address. A real
-	// deployment enables this only behind a proxy that overwrites the header.
-	cfg.TrustProxyHeaders = true
-	if throttleAttempts > 0 {
-		cfg.ThrottleAttempts = throttleAttempts
-	}
-	service, err := auth.New(cfg)
-	if err != nil {
-		t.Fatalf("build auth service: %v", err)
+	var handler http.Handler
+	basePrefix := "/auth"
+	if len(tc.Scopes) > 0 {
+		configs := make([]auth.Config, 0, len(tc.Scopes))
+		for _, scope := range tc.Scopes {
+			cfg := auth.DefaultConfigForScope(scope)
+			cfg.BaseURL = "http://example.test"
+			cfg.Store = auth.NewMemoryStore()
+			cfg.Mailer = auth.NewMemoryMailer()
+			cfg.TrustProxyHeaders = true
+			if throttleAttempts > 0 {
+				cfg.ThrottleAttempts = throttleAttempts
+			}
+			configs = append(configs, cfg)
+		}
+		registry, err := auth.NewRegistry(configs...)
+		if err != nil {
+			t.Fatalf("build auth registry: %v", err)
+		}
+		handler = registry.Handler()
+		basePrefix = ""
+	} else {
+		cfg := auth.DefaultConfig()
+		cfg.BaseURL = "http://example.test"
+		cfg.Store = auth.NewMemoryStore()
+		cfg.Mailer = auth.NewMemoryMailer()
+		// The fixture supplies client_ip as a host-trusted address. A real
+		// deployment enables this only behind a proxy that overwrites the header.
+		cfg.TrustProxyHeaders = true
+		if throttleAttempts > 0 {
+			cfg.ThrottleAttempts = throttleAttempts
+		}
+		service, err := auth.New(cfg)
+		if err != nil {
+			t.Fatalf("build auth service: %v", err)
+		}
+		handler = service.Handler()
 	}
 
-	server := httptest.NewServer(service.Handler())
+	server := httptest.NewServer(handler)
 	defer server.Close()
 
 	jar, err := cookiejar.New(nil)
@@ -113,18 +138,18 @@ func runCase(t *testing.T, tc testCase, throttleAttempts int) {
 
 	vars := map[string]string{}
 	for index, st := range tc.Steps {
-		runStep(t, client, server.URL, index, st, vars)
+		runStep(t, client, server.URL, basePrefix, index, st, vars)
 	}
 }
 
-func runStep(t *testing.T, client *http.Client, baseURL string, index int, st step, vars map[string]string) {
+func runStep(t *testing.T, client *http.Client, baseURL, basePrefix string, index int, st step, vars map[string]string) {
 	t.Helper()
 
 	path, err := render(st.Path, vars)
 	if err != nil {
 		t.Fatalf("step %d path: %v", index+1, err)
 	}
-	requestURL := baseURL + "/auth" + path
+	requestURL := baseURL + basePrefix + path
 
 	var body io.Reader
 	contentType := ""
