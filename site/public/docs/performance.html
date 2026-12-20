@@ -178,6 +178,9 @@ GOTOOLCHAIN=local go test ./auth -run &#39;^$&#39; \
 <pre><code class="language-bash">cargo test -p iron-auth-core --release --test bench_evidence -- \
   --ignored --nocapture
 </code></pre>
+<p>The 2026-12-11 commands above reproduce the historical pre-scope numbers at that
+commit; on current code <code>BenchmarkCurrentUser</code> includes the <code>auth.v2</code> envelope
+path. Use the scoped section below for current numbers.</p>
 <p>The benchmarks are ordinary test files:
 <code>auth/bench_evidence_test.go</code> and
 <code>crates/iron-auth-core/tests/bench_evidence.rs</code>.</p>

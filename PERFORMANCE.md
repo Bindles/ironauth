@@ -53,6 +53,10 @@ cargo test -p iron-auth-core --release --test bench_evidence -- \
   --ignored --nocapture
 ```
 
+The 2026-12-11 commands above reproduce the historical pre-scope numbers at that
+commit; on current code `BenchmarkCurrentUser` includes the `auth.v2` envelope
+path. Use the scoped section below for current numbers.
+
 The benchmarks are ordinary test files:
 `auth/bench_evidence_test.go` and
 `crates/iron-auth-core/tests/bench_evidence.rs`.

@@ -101,8 +101,6 @@ func BenchmarkCurrentUser(b *testing.B) {
 	}
 }
 
-// BenchmarkAPITokenAuthenticate measures bearer-token authentication, including
-// the last-used write.
 // BenchmarkScopedCurrentUser measures the per-request auth check on a named
 // scope when one session carries both user and admin entries in auth.v2.
 func BenchmarkScopedCurrentUser(b *testing.B) {
@@ -161,6 +159,8 @@ func BenchmarkScopeEnvelopeEncode(b *testing.B) {
 	}
 }
 
+// BenchmarkAPITokenAuthenticate measures bearer-token authentication, including
+// the last-used write.
 func BenchmarkAPITokenAuthenticate(b *testing.B) {
 	a, userID := benchService(b)
 	issued, err := a.IssueAPIToken(context.Background(), userID, "bench", time.Hour)

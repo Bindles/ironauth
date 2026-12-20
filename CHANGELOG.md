@@ -27,9 +27,12 @@ All notable changes to `ironauth` are recorded here. The format follows
   passes in Go.
 - Scoped throttling is per scope mount in both ports: the same email has
   separate account budgets in each scope, and each scope keeps its own IP
-  budget map (matching Rust's per-service limiter). `PERFORMANCE.md` now records
-  the two-scope `CurrentUser` and `auth.v2` envelope benchmarks measured at
-  commit `f06bc1b`.
+  budget map (matching Rust's per-service limiter). Covered by
+  `TestScopedThrottleAccountBudgetsAreSeparate` and
+  `TestScopedThrottleIPBudgetIsPerMount` in Go and
+  `t12_scoped_throttle_budgets_are_per_mount` in Rust. `PERFORMANCE.md` now
+  records the two-scope `CurrentUser` and `auth.v2` envelope benchmarks
+  measured at commit `f06bc1b`.
 - **Breaking default change:** `MinPasswordLength` now defaults to 15 (was 12)
   to match Rust; set it explicitly to keep 12.
 - **Breaking store change:** `Store` gains required

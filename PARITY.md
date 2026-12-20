@@ -242,7 +242,9 @@ successful sign-in clears only that scope's account key and never the IP key.
 A deployment that needs one shared IP budget across several mounts must add a
 shared edge limiter in front of them. Go tests:
 `TestScopedThrottleAccountBudgetsAreSeparate` and
-`TestScopedThrottleIPBudgetIsPerMount` in `auth/scopes_test.go`.
+`TestScopedThrottleIPBudgetIsPerMount` in `auth/scopes_test.go`; Rust test:
+`t12_scoped_throttle_budgets_are_per_mount` in
+`crates/iron-auth-core/tests/scopes.rs`.
 
 Both ports use the socket peer by default. The Go handler reads
 `X-Forwarded-For`/`X-Real-IP` only when `TrustProxyHeaders` is true; the Rust
