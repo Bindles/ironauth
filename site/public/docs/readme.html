@@ -110,6 +110,7 @@
               <li><a href="#configuration">Configuration</a></li>
               <li><a href="#store-and-mailer-seams">Store and Mailer seams</a></li>
               <li><a href="#sessions-and-csrf">Sessions and CSRF</a></li>
+              <li><a href="#multiple-scopes">Multiple scopes</a></li>
               <li><a href="#optional-one-click-google-auth">Optional one-click Google auth</a></li>
               <li><a href="#account-page-and-totp">Account page and TOTP</a></li>
               <li><a href="#security-model">Security model</a></li>
@@ -129,8 +130,9 @@
 <p>Registration, Argon2id passwords, server-side sessions, CSRF, password
 recovery, confirmation, lockout, throttling, remember-me, tracking, magic
 links, account email and password editing, authenticator-app two-factor
-authentication, hashed API tokens with a browser page to issue, list and revoke
-them, and SMTP or queued mail. Optional Google one-click auth is off by default. The package depends on <code>net/http</code>, the standard library and
+authentication, scoped multi-mount auth with an <code>auth.v2</code> session envelope,
+hashed API tokens with a browser page to issue, list and revoke them, and SMTP
+or queued mail. Optional Google one-click auth is off by default. The package depends on <code>net/http</code>, the standard library and
 <code>golang.org/x/crypto/argon2</code>; it does not import a web framework, an ORM or a
 template engine.</p>
 <p>The Rust original lives in <a href="https://github.com/Bindles/iron/tree/main/crates/iron/src/auth/" target="_blank" rel="noreferrer"><code>iron::auth</code></a>.
@@ -275,13 +277,16 @@ a.GoogleCallback(ctx, code, state, ip, sess) (*SignIn, error)
 exactly once. Only its SHA-256 digest is stored. A sign-in on an account with
 TOTP enabled returns <code>TOTPRequired: true</code> and starts no session; pass the
 six-digit code or a recovery code to <code>SignInTOTP</code> in the same session.
-<code>SignOut</code> destroys the session and revokes every remember token for the
-account. <code>RevokeRemember</code> disposes of one token without ending the session.</p>
+<code>SignOut</code> removes only the acting scope&#39;s session entry and revokes remember
+tokens in that scope; other scopes in the same session stay signed in.
+<code>RevokeRemember</code> disposes of one token without ending the session.</p>
 <p><code>BeginTOTP</code> stores a pending secret and returns its <code>otpauth://</code> URI.
 <code>ConfirmTOTP</code> turns the factor on and returns the only plaintext copy of the
-recovery codes. <code>ChangePassword</code> requires the current password unless the
+recovery codes. An authenticator code is one-use for sign-in, <code>DisableTOTP</code> and
+<code>RegenerateTOTPRecoveryCodes</code>; enrollment does not consume the code.
+<code>ChangePassword</code> requires the current password unless the
 account has none yet, which is the case for an account first created through
-Google. A password change signs every other session out.</p>
+Google. A password change signs every other session out in that scope.</p>
 <p><code>IssueAPIToken</code> is the credential for a non-browser client. The raw value is
 returned once in <code>IssuedAPIToken.Raw</code>; the store keeps only its SHA-256 digest.
 <code>RequestGuard</code> reads <code>Authorization: Bearer &lt;token&gt;</code> from an <code>*http.Request</code>
@@ -435,6 +440,10 @@ if errors.As(err, &amp;authErr) {
 </tbody></table></div>
 <p>The two OAuth routes are registered <strong>only</strong> when <code>Config.Google</code> is non-nil.
 Unknown paths under the prefix get the handler&#39;s 404 page.</p>
+<p>With <code>NewRegistry</code>, the default <code>user</code> scope mounts at <code>/auth</code>, and a named
+scope such as <code>admin</code> mounts at <code>/admin/auth</code>. Every route above exists under
+the scope&#39;s prefix; forms, redirects, account links and mail links use that
+prefix. See <a href="#multiple-scopes">Multiple scopes</a>.</p>
 <p>JSON session response:</p>
 <pre><code class="language-json">{&quot;user&quot;:{&quot;id&quot;:1,&quot;email&quot;:&quot;ada@example.com&quot;,&quot;confirmed&quot;:true,&quot;locked&quot;:false},&quot;csrf_token&quot;:&quot;…&quot;}
 </code></pre>
@@ -464,8 +473,18 @@ empty fields.</p>
 </tr>
 <tr>
 <td><code>PathPrefix</code></td>
-<td><code>/auth</code></td>
+<td><code>/auth</code> (<code>/&lt;scope&gt;/auth</code> for a named scope)</td>
 <td>Mount point; must start with <code>/</code> and must not end with <code>/</code></td>
+</tr>
+<tr>
+<td><code>Scope</code></td>
+<td><code>user</code></td>
+<td>Auth identity for this service; lowercase letters, digits or <code>_</code>, 1–32 bytes; <code>auth</code> and <code>__conformance</code> are reserved</td>
+</tr>
+<tr>
+<td><code>TablePrefix</code></td>
+<td><code>&quot;&quot;</code> for <code>user</code>, <code>&lt;scope&gt;_</code> for a named scope</td>
+<td>Prefix for this scope&#39;s SQL tables and indexes</td>
 </tr>
 <tr>
 <td><code>Confirmable</code></td>
@@ -514,8 +533,8 @@ empty fields.</p>
 </tr>
 <tr>
 <td><code>MinPasswordLength</code></td>
-<td>12</td>
-<td>Minimum, in Unicode code points</td>
+<td>15</td>
+<td>Minimum, in Unicode code points (raised from 12; set it explicitly to keep 12)</td>
 </tr>
 <tr>
 <td><code>MaxPasswordLength</code></td>
@@ -579,7 +598,7 @@ empty fields.</p>
 </tr>
 <tr>
 <td><code>Sessions</code></td>
-<td><code>NewSessionStore(&quot;_iron_session&quot;, Timeout)</code></td>
+<td><code>NewSessionStore(&quot;_iron_session&quot;, Timeout)</code> (<code>_iron_auth_&lt;scope&gt;_session</code> for a named scope)</td>
 <td>Shared session store</td>
 </tr>
 <tr>
@@ -616,6 +635,7 @@ explicitly to send users somewhere else.</li>
 	UserByID(context.Context, int64) (*User, error)
 	UserByEmail(context.Context, string) (*User, error)
 	UserByOAuthSubject(context.Context, string, string) (*User, error)
+	ConsumeTOTPStep(context.Context, int64, int64) (bool, error)
 	CreateToken(context.Context, *Token) error
 	Token(context.Context, string, string) (*Token, error)
 	ConsumeToken(context.Context, string, string) (*Token, error)
@@ -637,7 +657,16 @@ Field names are the snake_case user columns: <code>email</code>, <code>password_
 <code>failed_attempts</code>, <code>locked_at</code>, <code>session_version</code>, <code>confirmed_at</code>,
 <code>sign_in_count</code>, <code>current_sign_in_at</code>, <code>current_sign_in_ip</code>,
 <code>last_sign_in_at</code>, <code>last_sign_in_ip</code>, <code>oauth_provider</code>, <code>oauth_subject</code>,
-<code>totp_secret</code>, <code>totp_enabled_at</code>, <code>totp_recovery_hashes</code>.</li>
+<code>totp_secret</code>, <code>totp_enabled_at</code>, <code>totp_recovery_hashes</code>,
+<code>totp_last_used_step</code>. Only <code>BeginTOTP</code> and <code>DisableTOTP</code> reset
+<code>totp_last_used_step</code> to zero; <code>ConsumeTOTPStep</code> is the only advance.</li>
+<li><code>ConsumeTOTPStep(userID, step)</code> is required and must atomically set
+<code>totp_last_used_step</code> only when the stored value is lower than <code>step</code> (for
+example <code>UPDATE ... WHERE id = $2 AND totp_last_used_step &lt; $1</code> and check the
+affected row count). Return false without an error when the step was already
+used or the user is missing. A whole-row <code>UpdateUser</code> must not lower the
+step. <code>MemoryStore</code> does this under its mutex; without this method a TOTP code
+could be replayed.</li>
 <li><code>ConsumeToken</code> must atomically look up and delete, so a reset link cannot be
 replayed by two concurrent requests. Return <code>ErrNotFound</code> for an unknown
 digest or a digest issued for another purpose.</li>
@@ -687,10 +716,12 @@ shutdown. Do not use the in-memory queue as a durable job store.</p>
 <ul>
 <li>Sessions are opaque, server-side and keyed by a random 128-bit id.</li>
 <li>The id and CSRF token rotate on sign-in, reset and explicit regeneration.
-The old store entry is retired on commit, so a fixed pre-login cookie never
-becomes authenticated.</li>
-<li>A password reset increments <code>session_version</code>; every older session then
-fails <code>CurrentUser</code>.</li>
+With scopes, the session id rotates and only the acting scope gets a new CSRF
+token; other scopes keep their entry and CSRF token. The old store entry is
+retired on commit, so a fixed pre-login cookie never becomes authenticated.</li>
+<li>A password reset increments <code>session_version</code> only in that scope&#39;s account
+store; older sessions for that scope then fail <code>CurrentUser</code>, while other
+scopes stay signed in.</li>
 <li>The session store is in memory. Every process has its own sessions, so a
 multi-process deployment needs sticky sessions or a shared session
 implementation, which this package does not ship.</li>
@@ -698,6 +729,62 @@ implementation, which this package does not ship.</li>
 the last commit wins. Keep per-request session writes independent, or use an
 application-level lock when two writes must be ordered.</li>
 </ul>
+<h2 id="multiple-scopes">Multiple scopes</h2>
+<p>A scope is a separate auth identity with its own store, mailer, cookies, CSRF
+tokens and route prefix. The default scope is <code>user</code> (prefix <code>/auth</code>). A named
+scope such as <code>admin</code> defaults to <code>/admin/auth</code> and the
+<code>_iron_auth_admin_session</code> cookie. The same email can be a separate account in
+each scope.</p>
+<pre><code class="language-go">userCfg := auth.DefaultConfigForScope(&quot;user&quot;)
+userCfg.Store = auth.NewMemoryStore()
+userCfg.Mailer = auth.NewMemoryMailer()
+adminCfg := auth.DefaultConfigForScope(&quot;admin&quot;)
+adminCfg.Store = auth.NewMemoryStore()
+adminCfg.Mailer = auth.NewMemoryMailer()
+
+registry, err := auth.NewRegistry(userCfg, adminCfg)
+if err != nil {
+	log.Fatal(err) // duplicate scope, prefix or cookie
+}
+mux.Handle(&quot;/&quot;, registry.Handler()) // mounts /auth and /admin/auth
+</code></pre>
+<p><code>DefaultConfigForScope(&quot;admin&quot;)</code> sets <code>Scope=&quot;admin&quot;</code>, <code>PathPrefix=&quot;/admin/auth&quot;</code>
+and <code>TablePrefix=&quot;admin_&quot;</code>. <code>New</code> and <code>NewRegistry</code> run the same resolver, so
+setting <code>cfg.Scope = &quot;admin&quot;</code> on <code>DefaultConfig()</code> also derives the named
+prefix and cookie; an explicit non-default <code>PathPrefix</code> is kept.
+<code>NewRegistry</code> rejects duplicate scope names, route prefixes and session or
+remember cookie names at startup. <code>registry.Auth(scope)</code>, <code>registry.Require</code>,
+<code>registry.Scopes()</code> and <code>registry.Handler()</code> expose the mounted services.</p>
+<p>Signed-in scopes share one server-side session value under the key <code>auth.v2</code>.
+The value is one JSON string capped at 16 KiB:</p>
+<pre><code class="language-json">{&quot;v&quot;:2,&quot;scopes&quot;:{&quot;user&quot;:{&quot;user_id&quot;:&quot;1&quot;,&quot;session_version&quot;:0,&quot;csrf&quot;:&quot;…&quot;,&quot;started_at&quot;:1765800000},&quot;admin&quot;:{&quot;user_id&quot;:&quot;1&quot;,&quot;session_version&quot;:0,&quot;csrf&quot;:&quot;…&quot;,&quot;started_at&quot;:1765800300}}}
+</code></pre>
+<p>Each entry has its own <code>session_version</code>, CSRF token and start time. The codec
+is exported as <code>EnvelopeKey</code>, <code>EnvelopeVersion</code>, <code>MaxEnvelopeBytes</code>,
+<code>ScopeEnvelope</code>, <code>ScopeSession</code> and <code>ParseScopeEnvelope</code>. Malformed JSON, wrong
+types, duplicate object keys, an unsupported version, an oversized value or one
+bad entry fail closed for every scope; a present malformed <code>auth.v2</code> never
+falls back to the legacy keys. When <code>auth.v2</code> is absent, the legacy flat keys
+(<code>auth.user_id</code>, <code>auth.session_version</code>, <code>auth.signed_in_at</code>, legacy CSRF) are
+read as the <code>user</code> scope only and migrated to <code>auth.v2</code> on the next auth write.
+Non-auth session keys stay outside the envelope.</p>
+<p>Sign-in, current-user checks, password/magic/Google/TOTP/reset sign-in, sign-out,
+stale cleanup, remember tokens, API tokens, TOTP challenge state, OAuth state,
+reset/confirmation/unlock/magic mail links and forms all act on the scope of
+the handler that served the request. A CSRF token, session entry, remember
+token or API token from the <code>user</code> scope cannot authenticate the <code>admin</code> scope;
+a wrong-scope API token returns 401. Signing out of one scope removes only that
+scope&#39;s entry, pending TOTP challenge and remember tokens; other scopes stay
+signed in. A last sign-out leaves a valid empty envelope
+<code>{&quot;v&quot;:2,&quot;scopes&quot;:{}}</code>, never legacy keys.</p>
+<p>Cookies are <code>_iron_session</code> and <code>_iron_session_remember</code> for <code>user</code> (unchanged
+from earlier Go releases) and <code>_iron_auth_&lt;scope&gt;_session</code> with its derived
+<code>_remember</code> cookie for a named scope. This default user cookie differs from
+Rust&#39;s <code>_iron_auth_session</code>; see <a href="/docs/parity">PARITY.md</a>. Use a separate
+<code>Store</code> for each scope. SQL stores use <code>Config.TablePrefix</code> (<code>&quot;&quot;</code> for <code>user</code>,
+<code>&lt;scope&gt;_</code> for a named scope) on every table and index owned by the scope;
+<a href="/docs/guides">GUIDES.md</a> has the schema and migration notes. Scoped auth is on
+<code>main</code>; install <code>@main</code> until the next tagged release.</p>
 <h2 id="optional-one-click-google-auth">Optional one-click Google auth</h2>
 <p>Google auth costs nothing beyond a Google account. OAuth consent and web client
 creation are free; the API calls used here are Google&#39;s OpenID userinfo and
@@ -747,7 +834,12 @@ has no password; it can set one without an old password, and it must do so
 before it can disconnect Google or change its email.</p>
 <p>TOTP enrollment gives the user a base32 secret and an <code>otpauth://</code> URI. After
 the app shows a valid code, the account page shows recovery codes exactly once.
-Each recovery code works once. Sign-in with a password, a magic link or Google
+Each recovery code works once. A valid authenticator code is also one-use for
+sign-in, <code>DisableTOTP</code> and <code>RegenerateTOTPRecoveryCodes</code>; enrollment verifies a
+code without consuming its step. <code>Store.ConsumeTOTPStep</code> advances
+<code>totp_last_used_step</code> atomically, so a replay is refused (<code>422</code>) even across
+processes; a replay on the sign-in page also counts as a failed challenge
+attempt (<code>429</code> after five). Sign-in with a password, a magic link or Google
 all stop at <code>{PathPrefix}/totp</code> while the factor is on; no authenticated
 session exists until <code>SignInTOTP</code> succeeds. <code>SignInAfterReset</code> also stops at
 the second factor instead of starting a session.</p>
@@ -788,9 +880,14 @@ is bounded and fails closed.</li>
 those headers. A direct client can spoof them.</li>
 <li>TOTP secrets are stored as text in the user row; recovery codes are stored
 as SHA-256 digests and are removed when used. <code>MemoryStore</code> removes a digest
-under its lock, so one code cannot be spent twice. A second factor is
-required after password, magic-link and Google sign-in, and after a password
-reset that would otherwise start a session.</li>
+under its lock, so one code cannot be spent twice. Authenticator codes are
+one-use: the store must implement the atomic <code>ConsumeTOTPStep</code>; <code>MemoryStore</code>
+does. A second factor is required after password, magic-link and Google
+sign-in, and after a password reset that would otherwise start a session.</li>
+<li>Give each scope its own <code>Store</code>; do not share one account table between two
+scopes. <code>NewRegistry</code> rejects duplicate scope names, prefixes and cookie
+names. Keep the <code>auth.v2</code> envelope fail-closed rule: malformed or oversized
+envelopes sign out every scope and never fall back to legacy keys.</li>
 <li>The password hash, OAuth subject, TOTP secret, recovery digests and session
 version are not in the JSON user view.</li>
 <li>API tokens are bearer credentials stored as SHA-256 digests. They expire,
@@ -811,9 +908,14 @@ regeneration, the Google link rules, account email and password changes, TOTP
 on every sign-in path, recovery codes including concurrent use, the TOTP
 algorithm vector, the SMTP client including a stalled session, the queued
 mailer, API token issue, list, revoke, use, expiry, lockout, confirmation and
-guard parsing, the token routes and their CSRF checks, and a failed password
-store that must not leave a live token. They use <code>httptest</code> and a cookie jar,
-not mocks of the HTTP layer.</p>
+guard parsing, the token routes and their CSRF checks, a failed password store
+that must not leave a live token, scoped envelopes and registries, cross-scope
+isolation for sessions, CSRF, remember tokens, API tokens, TOTP challenges,
+OAuth state and mail links, per-scope throttle budgets and per-mount IP budgets,
+the one-use TOTP replay guard including concurrent replay and re-enrollment,
+and the shared scoped conformance vector. They use <code>httptest</code> and a cookie jar,
+not mocks of the HTTP layer. <code>PERFORMANCE.md</code> records the scoped envelope
+benchmarks and their commit.</p>
 <h2 id="documentation">Documentation</h2>
 <ul>
 <li><a href="/docs/tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>
@@ -833,10 +935,13 @@ the Rust implementation.</li>
 registration, password sign-in, shared server-side sessions, CSRF, password
 recovery, confirmation, lockout, throttling, remember-me, tracking, magic
 links, optional Google, account email and password editing, TOTP with recovery
-codes, hashed API tokens with issue/list/revoke routes, and SMTP or queued mail.</p>
+codes and one-use replay protection, scoped multi-mount auth with the <code>auth.v2</code>
+session envelope, hashed API tokens with issue/list/revoke routes, and SMTP or
+queued mail.</p>
 <p>These are deliberately out of scope, not unfinished: WebAuthn/passkeys (see
 <a href="/docs/decisions">DECISIONS.md</a>), an administrator UI, a provider table beyond
-Google, durable SQL or session adapters, and durable background jobs. The <code>Store</code>, <code>Mailer</code>, <code>GoogleExchanger</code>
+Google, durable SQL adapters, a shared multi-process session backend, and
+durable background jobs. The <code>Store</code>, <code>Mailer</code>, <code>GoogleExchanger</code>
 and <code>SessionStore</code> seams are where an application adds them. The HTML pages are
 deliberately plain; they are a working surface, not a design system.</p>
 <h2 id="project">Project</h2>

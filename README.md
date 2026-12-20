@@ -5,8 +5,9 @@
 Registration, Argon2id passwords, server-side sessions, CSRF, password
 recovery, confirmation, lockout, throttling, remember-me, tracking, magic
 links, account email and password editing, authenticator-app two-factor
-authentication, hashed API tokens with a browser page to issue, list and revoke
-them, and SMTP or queued mail. Optional Google one-click auth is off by default. The package depends on `net/http`, the standard library and
+authentication, scoped multi-mount auth with an `auth.v2` session envelope,
+hashed API tokens with a browser page to issue, list and revoke them, and SMTP
+or queued mail. Optional Google one-click auth is off by default. The package depends on `net/http`, the standard library and
 `golang.org/x/crypto/argon2`; it does not import a web framework, an ORM or a
 template engine.
 
@@ -177,14 +178,17 @@ a.GoogleCallback(ctx, code, state, ip, sess) (*SignIn, error)
 exactly once. Only its SHA-256 digest is stored. A sign-in on an account with
 TOTP enabled returns `TOTPRequired: true` and starts no session; pass the
 six-digit code or a recovery code to `SignInTOTP` in the same session.
-`SignOut` destroys the session and revokes every remember token for the
-account. `RevokeRemember` disposes of one token without ending the session.
+`SignOut` removes only the acting scope's session entry and revokes remember
+tokens in that scope; other scopes in the same session stay signed in.
+`RevokeRemember` disposes of one token without ending the session.
 
 `BeginTOTP` stores a pending secret and returns its `otpauth://` URI.
 `ConfirmTOTP` turns the factor on and returns the only plaintext copy of the
-recovery codes. `ChangePassword` requires the current password unless the
+recovery codes. An authenticator code is one-use for sign-in, `DisableTOTP` and
+`RegenerateTOTPRecoveryCodes`; enrollment does not consume the code.
+`ChangePassword` requires the current password unless the
 account has none yet, which is the case for an account first created through
-Google. A password change signs every other session out.
+Google. A password change signs every other session out in that scope.
 
 `IssueAPIToken` is the credential for a non-browser client. The raw value is
 returned once in `IssuedAPIToken.Raw`; the store keeps only its SHA-256 digest.
@@ -246,6 +250,11 @@ application/json`, for JSON.
 The two OAuth routes are registered **only** when `Config.Google` is non-nil.
 Unknown paths under the prefix get the handler's 404 page.
 
+With `NewRegistry`, the default `user` scope mounts at `/auth`, and a named
+scope such as `admin` mounts at `/admin/auth`. Every route above exists under
+the scope's prefix; forms, redirects, account links and mail links use that
+prefix. See [Multiple scopes](#multiple-scopes).
+
 JSON session response:
 
 ```json
@@ -265,7 +274,9 @@ empty fields.
 |---|---|---|
 | `AppName` | `"iron"` | Name in pages and mail |
 | `BaseURL` | `http://localhost:3000` | Absolute origin for mail links; set the public origin in production |
-| `PathPrefix` | `/auth` | Mount point; must start with `/` and must not end with `/` |
+| `PathPrefix` | `/auth` (`/<scope>/auth` for a named scope) | Mount point; must start with `/` and must not end with `/` |
+| `Scope` | `user` | Auth identity for this service; lowercase letters, digits or `_`, 1–32 bytes; `auth` and `__conformance` are reserved |
+| `TablePrefix` | `""` for `user`, `<scope>_` for a named scope | Prefix for this scope's SQL tables and indexes |
 | `Confirmable` | `false` | Require email confirmation before sign-in |
 | `AllowUnconfirmedAccessFor` | `0` | Grace period for an unconfirmed account |
 | `ResetWithin` | 15 minutes | Reset-link lifetime |
@@ -275,7 +286,7 @@ empty fields.
 | `RememberFor` | 30 days | Remember-cookie lifetime |
 | `Timeout` | 30 minutes | Absolute server-side session lifetime |
 | `MaxAttempts` | 5 | Bad passwords before lockout |
-| `MinPasswordLength` | 12 | Minimum, in Unicode code points |
+| `MinPasswordLength` | 15 | Minimum, in Unicode code points (raised from 12; set it explicitly to keep 12) |
 | `MaxPasswordLength` | 128 | Maximum, in Unicode code points |
 | `SecureCookies` | `false` | `Secure` on the session and remember cookies |
 | `ProtectFromForgery` | `true` | Verify the session authenticity token |
@@ -288,7 +299,7 @@ empty fields.
 | `Google` | `nil` | Optional Google OAuth client |
 | `Store` | `NewMemoryStore()` | Persistence seam |
 | `Mailer` | no-op | Delivery seam |
-| `Sessions` | `NewSessionStore("_iron_session", Timeout)` | Shared session store |
+| `Sessions` | `NewSessionStore("_iron_session", Timeout)` (`_iron_auth_<scope>_session` for a named scope) | Shared session store |
 | `Now` | `time.Now` | Injectable clock for tests |
 
 Several fields need a sentence:
@@ -321,6 +332,7 @@ type Store interface {
 	UserByID(context.Context, int64) (*User, error)
 	UserByEmail(context.Context, string) (*User, error)
 	UserByOAuthSubject(context.Context, string, string) (*User, error)
+	ConsumeTOTPStep(context.Context, int64, int64) (bool, error)
 	CreateToken(context.Context, *Token) error
 	Token(context.Context, string, string) (*Token, error)
 	ConsumeToken(context.Context, string, string) (*Token, error)
@@ -343,7 +355,16 @@ The contract matters as much as the method names:
   `failed_attempts`, `locked_at`, `session_version`, `confirmed_at`,
   `sign_in_count`, `current_sign_in_at`, `current_sign_in_ip`,
   `last_sign_in_at`, `last_sign_in_ip`, `oauth_provider`, `oauth_subject`,
-  `totp_secret`, `totp_enabled_at`, `totp_recovery_hashes`.
+  `totp_secret`, `totp_enabled_at`, `totp_recovery_hashes`,
+  `totp_last_used_step`. Only `BeginTOTP` and `DisableTOTP` reset
+  `totp_last_used_step` to zero; `ConsumeTOTPStep` is the only advance.
+- `ConsumeTOTPStep(userID, step)` is required and must atomically set
+  `totp_last_used_step` only when the stored value is lower than `step` (for
+  example `UPDATE ... WHERE id = $2 AND totp_last_used_step < $1` and check the
+  affected row count). Return false without an error when the step was already
+  used or the user is missing. A whole-row `UpdateUser` must not lower the
+  step. `MemoryStore` does this under its mutex; without this method a TOTP code
+  could be replayed.
 - `ConsumeToken` must atomically look up and delete, so a reset link cannot be
   replayed by two concurrent requests. Return `ErrNotFound` for an unknown
   digest or a digest issued for another purpose.
@@ -398,16 +419,85 @@ shutdown. Do not use the in-memory queue as a durable job store.
 
 - Sessions are opaque, server-side and keyed by a random 128-bit id.
 - The id and CSRF token rotate on sign-in, reset and explicit regeneration.
-  The old store entry is retired on commit, so a fixed pre-login cookie never
-  becomes authenticated.
-- A password reset increments `session_version`; every older session then
-  fails `CurrentUser`.
+  With scopes, the session id rotates and only the acting scope gets a new CSRF
+  token; other scopes keep their entry and CSRF token. The old store entry is
+  retired on commit, so a fixed pre-login cookie never becomes authenticated.
+- A password reset increments `session_version` only in that scope's account
+  store; older sessions for that scope then fail `CurrentUser`, while other
+  scopes stay signed in.
 - The session store is in memory. Every process has its own sessions, so a
   multi-process deployment needs sticky sessions or a shared session
   implementation, which this package does not ship.
 - Two concurrent requests that load the same session both save their own copy;
   the last commit wins. Keep per-request session writes independent, or use an
   application-level lock when two writes must be ordered.
+
+## Multiple scopes
+
+A scope is a separate auth identity with its own store, mailer, cookies, CSRF
+tokens and route prefix. The default scope is `user` (prefix `/auth`). A named
+scope such as `admin` defaults to `/admin/auth` and the
+`_iron_auth_admin_session` cookie. The same email can be a separate account in
+each scope.
+
+```go
+userCfg := auth.DefaultConfigForScope("user")
+userCfg.Store = auth.NewMemoryStore()
+userCfg.Mailer = auth.NewMemoryMailer()
+adminCfg := auth.DefaultConfigForScope("admin")
+adminCfg.Store = auth.NewMemoryStore()
+adminCfg.Mailer = auth.NewMemoryMailer()
+
+registry, err := auth.NewRegistry(userCfg, adminCfg)
+if err != nil {
+	log.Fatal(err) // duplicate scope, prefix or cookie
+}
+mux.Handle("/", registry.Handler()) // mounts /auth and /admin/auth
+```
+
+`DefaultConfigForScope("admin")` sets `Scope="admin"`, `PathPrefix="/admin/auth"`
+and `TablePrefix="admin_"`. `New` and `NewRegistry` run the same resolver, so
+setting `cfg.Scope = "admin"` on `DefaultConfig()` also derives the named
+prefix and cookie; an explicit non-default `PathPrefix` is kept.
+`NewRegistry` rejects duplicate scope names, route prefixes and session or
+remember cookie names at startup. `registry.Auth(scope)`, `registry.Require`,
+`registry.Scopes()` and `registry.Handler()` expose the mounted services.
+
+Signed-in scopes share one server-side session value under the key `auth.v2`.
+The value is one JSON string capped at 16 KiB:
+
+```json
+{"v":2,"scopes":{"user":{"user_id":"1","session_version":0,"csrf":"…","started_at":1765800000},"admin":{"user_id":"1","session_version":0,"csrf":"…","started_at":1765800300}}}
+```
+
+Each entry has its own `session_version`, CSRF token and start time. The codec
+is exported as `EnvelopeKey`, `EnvelopeVersion`, `MaxEnvelopeBytes`,
+`ScopeEnvelope`, `ScopeSession` and `ParseScopeEnvelope`. Malformed JSON, wrong
+types, duplicate object keys, an unsupported version, an oversized value or one
+bad entry fail closed for every scope; a present malformed `auth.v2` never
+falls back to the legacy keys. When `auth.v2` is absent, the legacy flat keys
+(`auth.user_id`, `auth.session_version`, `auth.signed_in_at`, legacy CSRF) are
+read as the `user` scope only and migrated to `auth.v2` on the next auth write.
+Non-auth session keys stay outside the envelope.
+
+Sign-in, current-user checks, password/magic/Google/TOTP/reset sign-in, sign-out,
+stale cleanup, remember tokens, API tokens, TOTP challenge state, OAuth state,
+reset/confirmation/unlock/magic mail links and forms all act on the scope of
+the handler that served the request. A CSRF token, session entry, remember
+token or API token from the `user` scope cannot authenticate the `admin` scope;
+a wrong-scope API token returns 401. Signing out of one scope removes only that
+scope's entry, pending TOTP challenge and remember tokens; other scopes stay
+signed in. A last sign-out leaves a valid empty envelope
+`{"v":2,"scopes":{}}`, never legacy keys.
+
+Cookies are `_iron_session` and `_iron_session_remember` for `user` (unchanged
+from earlier Go releases) and `_iron_auth_<scope>_session` with its derived
+`_remember` cookie for a named scope. This default user cookie differs from
+Rust's `_iron_auth_session`; see [PARITY.md](PARITY.md). Use a separate
+`Store` for each scope. SQL stores use `Config.TablePrefix` (`""` for `user`,
+`<scope>_` for a named scope) on every table and index owned by the scope;
+[GUIDES.md](GUIDES.md) has the schema and migration notes. Scoped auth is on
+`main`; install `@main` until the next tagged release.
 
 ## Optional one-click Google auth
 
@@ -466,7 +556,12 @@ before it can disconnect Google or change its email.
 
 TOTP enrollment gives the user a base32 secret and an `otpauth://` URI. After
 the app shows a valid code, the account page shows recovery codes exactly once.
-Each recovery code works once. Sign-in with a password, a magic link or Google
+Each recovery code works once. A valid authenticator code is also one-use for
+sign-in, `DisableTOTP` and `RegenerateTOTPRecoveryCodes`; enrollment verifies a
+code without consuming its step. `Store.ConsumeTOTPStep` advances
+`totp_last_used_step` atomically, so a replay is refused (`422`) even across
+processes; a replay on the sign-in page also counts as a failed challenge
+attempt (`429` after five). Sign-in with a password, a magic link or Google
 all stop at `{PathPrefix}/totp` while the factor is on; no authenticated
 session exists until `SignInTOTP` succeeds. `SignInAfterReset` also stops at
 the second factor instead of starting a session.
@@ -510,9 +605,14 @@ the store as sensitive: a database copy contains the TOTP seeds.
   those headers. A direct client can spoof them.
 - TOTP secrets are stored as text in the user row; recovery codes are stored
   as SHA-256 digests and are removed when used. `MemoryStore` removes a digest
-  under its lock, so one code cannot be spent twice. A second factor is
-  required after password, magic-link and Google sign-in, and after a password
-  reset that would otherwise start a session.
+  under its lock, so one code cannot be spent twice. Authenticator codes are
+  one-use: the store must implement the atomic `ConsumeTOTPStep`; `MemoryStore`
+  does. A second factor is required after password, magic-link and Google
+  sign-in, and after a password reset that would otherwise start a session.
+- Give each scope its own `Store`; do not share one account table between two
+  scopes. `NewRegistry` rejects duplicate scope names, prefixes and cookie
+  names. Keep the `auth.v2` envelope fail-closed rule: malformed or oversized
+  envelopes sign out every scope and never fall back to legacy keys.
 - The password hash, OAuth subject, TOTP secret, recovery digests and session
   version are not in the JSON user view.
 - API tokens are bearer credentials stored as SHA-256 digests. They expire,
@@ -536,9 +636,14 @@ regeneration, the Google link rules, account email and password changes, TOTP
 on every sign-in path, recovery codes including concurrent use, the TOTP
 algorithm vector, the SMTP client including a stalled session, the queued
 mailer, API token issue, list, revoke, use, expiry, lockout, confirmation and
-guard parsing, the token routes and their CSRF checks, and a failed password
-store that must not leave a live token. They use `httptest` and a cookie jar,
-not mocks of the HTTP layer.
+guard parsing, the token routes and their CSRF checks, a failed password store
+that must not leave a live token, scoped envelopes and registries, cross-scope
+isolation for sessions, CSRF, remember tokens, API tokens, TOTP challenges,
+OAuth state and mail links, per-scope throttle budgets and per-mount IP budgets,
+the one-use TOTP replay guard including concurrent replay and re-enrollment,
+and the shared scoped conformance vector. They use `httptest` and a cookie jar,
+not mocks of the HTTP layer. `PERFORMANCE.md` records the scoped envelope
+benchmarks and their commit.
 
 ## Documentation
 
@@ -560,11 +665,14 @@ This release covers the common Devise surface for one application:
 registration, password sign-in, shared server-side sessions, CSRF, password
 recovery, confirmation, lockout, throttling, remember-me, tracking, magic
 links, optional Google, account email and password editing, TOTP with recovery
-codes, hashed API tokens with issue/list/revoke routes, and SMTP or queued mail.
+codes and one-use replay protection, scoped multi-mount auth with the `auth.v2`
+session envelope, hashed API tokens with issue/list/revoke routes, and SMTP or
+queued mail.
 
 These are deliberately out of scope, not unfinished: WebAuthn/passkeys (see
 [DECISIONS.md](DECISIONS.md)), an administrator UI, a provider table beyond
-Google, durable SQL or session adapters, and durable background jobs. The `Store`, `Mailer`, `GoogleExchanger`
+Google, durable SQL adapters, a shared multi-process session backend, and
+durable background jobs. The `Store`, `Mailer`, `GoogleExchanger`
 and `SessionStore` seams are where an application adds them. The HTML pages are
 deliberately plain; they are a working surface, not a design system.
 

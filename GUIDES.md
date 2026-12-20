@@ -27,10 +27,10 @@ Before the first real user:
 
 ## A SQL store
 
-`Store` is a small interface, but five methods carry the concurrency rules:
-`CreateUser`, `UpdateUser`, `UpdateUserFields`, `ConsumeToken` and
-`SetPassword`. The service uses `UpdateUserFields` so a sign-in counter cannot
-overwrite a password reset that landed while the request was in flight.
+`Store` is a small interface, but six methods carry the concurrency rules:
+`CreateUser`, `UpdateUser`, `UpdateUserFields`, `ConsumeToken`, `SetPassword`
+and `ConsumeTOTPStep`. The service uses `UpdateUserFields` so a sign-in counter
+cannot overwrite a password reset that landed while the request was in flight.
 
 ### PostgreSQL schema
 
@@ -53,6 +53,7 @@ create table auth_users (
     totp_secret         text not null default '',
     totp_enabled_at     timestamptz,
     totp_recovery_hashes text not null default '',
+    totp_last_used_step bigint not null default 0,
     created_at          timestamptz not null,
     updated_at          timestamptz not null
 );
@@ -88,6 +89,83 @@ create index auth_api_tokens_user on auth_api_tokens (user_id);
 
 Store every timestamp in UTC. `time.Time` values from the package are UTC
 except for values a caller supplies.
+
+### Scoped auth and SQL stores
+
+One auth scope owns one table set. The default `user` scope keeps the
+unprefixed names above and an empty `Config.TablePrefix`. A named scope uses
+its `Config.TablePrefix` (default `<scope>_`) on **every** table and index:
+
+| Scope | Users | One-time tokens | API tokens |
+|---|---|---|---|
+| `user` | `auth_users` | `auth_tokens` | `auth_api_tokens` |
+| `admin` | `admin_auth_users` | `admin_auth_tokens` | `admin_auth_api_tokens` |
+
+Foreign keys point at that scope's user table. Do not add a shared `scope`
+column: a missing filter must not become a cross-scope login. The same email
+is a separate row in each scope's user table. In Go, create one `Store` per
+scope, pass its `TablePrefix`, and mount the services with `NewRegistry`.
+`MemoryStore` isolates scopes only when each scope gets its own instance.
+
+Add a named scope with an idempotent migration that creates only that
+scope's tables and indexes:
+
+```sql
+begin;
+create table if not exists admin_auth_users (
+    id bigserial primary key,
+    email text not null unique
+    -- the same columns as auth_users (including totp_last_used_step)
+);
+create table if not exists admin_auth_tokens (
+    id bigserial primary key,
+    user_id bigint not null references admin_auth_users (id) on delete cascade,
+    purpose text not null,
+    digest text not null unique,
+    expires_at timestamptz not null
+);
+create table if not exists admin_auth_api_tokens (
+    id bigserial primary key,
+    user_id bigint not null references admin_auth_users (id) on delete cascade,
+    name text not null default 'API token',
+    digest text not null unique,
+    expires_at timestamptz not null,
+    last_used_at timestamptz,
+    created_at timestamptz not null,
+    updated_at timestamptz not null
+);
+create index if not exists admin_auth_tokens_user_purpose
+    on admin_auth_tokens (user_id, purpose);
+create index if not exists admin_auth_api_tokens_user
+    on admin_auth_api_tokens (user_id);
+commit;
+```
+
+Add the scope's unique indexes with the same prefix. On SQLite, enable
+`PRAGMA foreign_keys = ON` on every connection, use
+`integer primary key autoincrement` for `id`, replace `bigserial`/`bigint` with
+`integer` and `timestamptz` with `text` (RFC 3339 UTC), keep the same prefixed
+table and index names, and include `totp_last_used_step integer not null
+default 0` on `admin_auth_users`. In Postgres, keep `bigserial`, `bigint` and
+`timestamptz` and add the same unique indexes. Run each scope's migration and
+rollback in one transaction.
+
+Rollback drops only the scope's tables and indexes, child tables first; the
+`user` tables are untouched:
+
+```sql
+drop table if exists admin_auth_api_tokens;
+drop table if exists admin_auth_tokens;
+drop table if exists admin_auth_users;
+```
+
+Dropping a table also drops its indexes; drop prefixed indexes explicitly first
+if your migration tool manages them separately. The session envelope (`auth.v2`)
+lives in the session store, not in these tables, so a new scope does not migrate
+sessions. A flat legacy session (`auth.user_id`, `auth.session_version`,
+`auth.signed_in_at`, `auth.csrf`) reads as the `user` scope and migrates to
+`auth.v2` on the next auth write with no forced logout. A single-scope app
+keeps `/auth`, `_iron_session` and the unprefixed tables, routes and cookies.
 
 ### API token storage
 
@@ -135,6 +213,35 @@ On MySQL without `DELETE ... RETURNING`, use a transaction: `SELECT ... FOR
 UPDATE`, then `DELETE`, then commit. A lookup followed by a separate delete is
 a replay race.
 
+### ConsumeTOTPStep must be atomic
+
+An authenticator code is one-use. Make the compare-and-set one statement and
+check the affected row count:
+
+```go
+func (s *SQLStore) ConsumeTOTPStep(ctx context.Context, userID, step int64) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `
+		update `+s.table("users")+`
+		set totp_last_used_step = $1, updated_at = now()
+		where id = $2 and totp_last_used_step < $1`, step, userID)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+```
+
+Zero affected rows means the step was already spent or the user is missing;
+return `false, nil`. A whole-row `UpdateUser` must not lower
+`totp_last_used_step` (exclude the column or use
+`greatest(totp_last_used_step, $n)`). Only `BeginTOTP` and `DisableTOTP` reset
+it to `int64(0)` through `UpdateUserFields`; `ConfirmTOTP` does not consume a
+step.
+
 ### UpdateUserFields must be a whitelist
 
 Never build a column name from a request. The package only sends the documented
@@ -158,6 +265,7 @@ var userFieldColumns = map[string]string{
 	"totp_secret":         "totp_secret",
 	"totp_enabled_at":     "totp_enabled_at",
 	"totp_recovery_hashes": "totp_recovery_hashes",
+	"totp_last_used_step": "totp_last_used_step",
 }
 
 func (s *SQLStore) UpdateUserFields(ctx context.Context, id int64, fields map[string]any) error {
@@ -297,7 +405,9 @@ process has its own sessions. For more than one process:
 
 The package does not ship a shared session implementation. `Config.Sessions` is
 a concrete `*SessionStore`, not an interface, so a shared store is a source
-change, not a drop-in adapter. Plan for it before scaling out.
+change, not a drop-in adapter. Plan for it before scaling out. Scoped auth uses
+the same in-memory store; each scope normally has its own session cookie and
+store, and `NewRegistry` rejects duplicate cookie names.
 
 Two requests that load the same session both write their own copy; the last
 commit wins. Keep session writes per request, or lock at the application level
@@ -399,9 +509,12 @@ hashed and stored as a newline-separated list. A store that implements
 
 - Serve auth over HTTPS. `SecureCookies` only marks cookies; it does not
   provide TLS.
-- Use a durable store with the unique indexes and the atomic `ConsumeToken`.
-  Implement `TOTPRecoveryConsumer` with the same atomicity if recovery codes
-  are enabled and more than one process serves the account.
+- Use a durable store with the unique indexes, the atomic `ConsumeToken` and
+the atomic `ConsumeTOTPStep`. Implement `TOTPRecoveryConsumer` with the same
+atomicity if recovery codes are enabled and more than one process serves the
+account.
+- Give each auth scope its own store and prefixed tables. Never share one
+  account table between scopes, and keep `auth.v2` envelope parsing fail-closed.
 - Set `BaseURL` to the public origin. A localhost base URL mails broken links.
 - Use a real mailer, and keep message bodies out of logs.
 - Put a rate limit in front of `/auth/login`, `/auth/password/forgot`,

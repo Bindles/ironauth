@@ -30,6 +30,15 @@ type Config struct {
 	AppName    string
 	BaseURL    string
 	PathPrefix string
+	// Scope names the auth identity hosted by this service. The default is
+	// "user", which keeps /auth and _iron_session. A named scope defaults to
+	// PathPrefix /<scope>/auth, TablePrefix <scope>_ and the
+	// _iron_auth_<scope>_session cookie.
+	Scope string
+	// TablePrefix prefixes every table and index owned by this scope in a SQL
+	// store. It is empty for the default user scope and <scope>_ for a named
+	// scope unless the application sets it.
+	TablePrefix string
 
 	Confirmable               bool
 	AllowUnconfirmedAccessFor time.Duration
@@ -84,7 +93,7 @@ func DefaultConfig() Config {
 		RememberFor:               30 * 24 * time.Hour,
 		Timeout:                   30 * time.Minute,
 		MaxAttempts:               5,
-		MinPasswordLength:         12,
+		MinPasswordLength:         15,
 		MaxPasswordLength:         128,
 		ProtectFromForgery:        true,
 		AfterSignInPath:           "/",
@@ -146,6 +155,9 @@ type User struct {
 	OAuthSubject    string `json:"-"`
 	TOTPSecret      string `json:"-"`
 	TOTPEnabledAt   time.Time
+	// TOTPLastUsedStep is the last accepted TOTP time step. It is reset to
+	// zero on enrollment and disable, and advanced only by ConsumeTOTPStep.
+	TOTPLastUsedStep int64 `json:"-"`
 	// TOTPRecoveryHashes is a newline-separated list of SHA-256 digests.
 	// The plaintext codes are shown once, when they are generated.
 	TOTPRecoveryHashes string `json:"-"`
@@ -234,7 +246,9 @@ type Store interface {
 	// password reset or sign-in counter is not overwritten. Field names are
 	// the snake_case user columns (email, password_hash, failed_attempts,
 	// locked_at, session_version, confirmed_at, sign-in tracking, oauth_*,
-	// totp_secret, totp_enabled_at, totp_recovery_hashes).
+	// totp_secret, totp_enabled_at, totp_recovery_hashes,
+	// totp_last_used_step). Only BeginTOTP and DisableTOTP reset
+	// totp_last_used_step to zero; ConsumeTOTPStep is the only step advance.
 	UpdateUserFields(context.Context, int64, map[string]any) error
 	// SetPassword applies the named password columns and revokes the account's
 	// remember and API tokens as one operation. A store that can transact must
@@ -245,6 +259,13 @@ type Store interface {
 	// UserByOAuthSubject finds a linked provider identity by its stable
 	// subject id, independent of the address the provider currently reports.
 	UserByOAuthSubject(context.Context, string, string) (*User, error)
+	// ConsumeTOTPStep records a TOTP time step only when step is greater than
+	// the stored totp_last_used_step. It returns false without an error when
+	// the step was already spent or the user does not exist. A SQL store must
+	// do the compare-and-set in one statement (for example UPDATE ... WHERE
+	// id = $2 AND totp_last_used_step < $1) so concurrent replays have one
+	// winner. A whole-row UpdateUser must not lower totp_last_used_step.
+	ConsumeTOTPStep(context.Context, int64, int64) (bool, error)
 
 	CreateToken(context.Context, *Token) error
 	Token(context.Context, string, string) (*Token, error)
@@ -337,6 +358,9 @@ func (s *MemoryStore) UpdateUser(_ context.Context, u *User) error {
 		return ErrConflict
 	}
 	u.UpdatedAt = time.Now().UTC()
+	if old.TOTPLastUsedStep > u.TOTPLastUsedStep {
+		u.TOTPLastUsedStep = old.TOTPLastUsedStep
+	}
 	s.users[u.ID] = cloneUser(u)
 	if old.Email != u.Email {
 		delete(s.byMail, old.Email)
@@ -396,6 +420,12 @@ func (s *MemoryStore) updateUserFieldsLocked(id int64, fields map[string]any) er
 			case "session_version":
 				u.SessionVersion = number
 			}
+		case "totp_last_used_step":
+			number, ok := value.(int64)
+			if !ok {
+				return fmt.Errorf("auth: %s must be an int64", key)
+			}
+			u.TOTPLastUsedStep = number
 		case "confirmed_at", "locked_at", "current_sign_in_at", "last_sign_in_at", "totp_enabled_at":
 			stamp, ok := value.(time.Time)
 			if !ok {
@@ -474,6 +504,22 @@ func (s *MemoryStore) ConsumeTOTPRecoveryCode(_ context.Context, id int64, diges
 		return false, nil
 	}
 	u.TOTPRecoveryHashes = strings.Join(remaining, "\n")
+	u.UpdatedAt = time.Now().UTC()
+	return true, nil
+}
+
+// ConsumeTOTPStep advances the one-use step guard under the store lock.
+func (s *MemoryStore) ConsumeTOTPStep(_ context.Context, id, step int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[id]
+	if !ok {
+		return false, nil
+	}
+	if u.TOTPLastUsedStep >= step {
+		return false, nil
+	}
+	u.TOTPLastUsedStep = step
 	u.UpdatedAt = time.Now().UTC()
 	return true, nil
 }

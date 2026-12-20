@@ -191,7 +191,7 @@ func (a *Auth) apiTokensHTML(in *incoming, tokens []apiTokenView, raw, notice, e
 			lastUsed,
 			a.cfg.PathPrefix,
 			token.ID,
-			csrfField(in.sess.CSRF()),
+			csrfField(a.csrfToken(in.sess)),
 		)
 	}
 	list := `<p class=muted>No API tokens yet.</p>`
@@ -204,7 +204,7 @@ func (a *Auth) apiTokensHTML(in *incoming, tokens []apiTokenView, raw, notice, e
 	if days == "" {
 		days = strconv.Itoa(defaultAPITokenDays)
 	}
-	form := `<form method=post action="` + a.cfg.PathPrefix + `/api-tokens">` + csrfField(in.sess.CSRF()) +
+	form := `<form method=post action="` + a.cfg.PathPrefix + `/api-tokens">` + csrfField(a.csrfToken(in.sess)) +
 		`<label>Name<input type=text name=name value="` + name + `" autocomplete=off placeholder="Deploy script"></label>` +
 		`<label>Expires in days<input type=text name=expires_in_days value="` + days + `" inputmode=numeric required></label>` +
 		`<button type=submit>Create token</button></form>`

@@ -15,7 +15,8 @@ func TestFixtureMatchesRustCheckout(t *testing.T) {
 	}
 	candidates := []string{
 		os.Getenv("AUTH_RUST_CONFORMANCE_VECTORS"),
-		"../../ironruby/1403ac42-e6ce-4892-9d6a-1a93c2fcae0a/conformance/vectors.json",
+		"../../work/iron-auth-mail/conformance/vectors.json",
+		"../../iron/conformance/vectors.json",
 	}
 	for _, path := range candidates {
 		if path == "" {

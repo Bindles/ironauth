@@ -9,14 +9,16 @@ network and TLS add their own cost.
 
 - CPU: 11th Gen Intel Core i5-11400 @ 2.60 GHz, 12 logical processors.
 - OS: Windows, amd64.
-- Go: 1.23.6.
+- Go: 1.23.6 for the 2026-12-11 results; Go 1.27.5 for the 2026-12-20 scoped
+  section below.
 - Rust: 1.100.1 (release profile).
 - Password hash: Argon2id, 19 MiB memory, 2 iterations, 1 lane (32-byte key in
   Go; the Rust and Go defaults use the same cost).
 
 ## Results
 
-Measured 2026-12-11.
+Measured 2026-12-11, before scoped auth. The scoped session section below
+re-measures `CurrentUser` with the `auth.v2` envelope on Go 1.27.5.
 
 | Operation | Rust core | Go |
 |---|---|---|
@@ -51,9 +53,41 @@ cargo test -p iron-auth-core --release --test bench_evidence -- \
   --ignored --nocapture
 ```
 
+The 2026-12-11 commands above reproduce the historical pre-scope numbers at that
+commit; on current code `BenchmarkCurrentUser` includes the `auth.v2` envelope
+path. Use the scoped section below for current numbers.
+
 The benchmarks are ordinary test files:
 `auth/bench_evidence_test.go` and
 `crates/iron-auth-core/tests/bench_evidence.rs`.
+
+## Scoped session envelope (2026-12-20)
+
+Measured at commit `f06bc1bc983b5f5c8a9acdef1a1fbf2fdee81b05` on an 11th Gen
+Intel Core i5-11400 @ 2.60 GHz (6 cores, 12 logical processors), Windows 11
+Home, amd64, Go 1.27.5. Each time is the median of five `-benchtime=1s
+-count=5` runs with the in-memory store.
+
+| Benchmark | Median ns/op | B/op | allocs/op | What it measures |
+|---|---:|---:|---:|---|
+| `BenchmarkCurrentUser` | 2,741 | 3,184 | 44 | One signed-in default `user` scope; reads and strictly parses `auth.v2` |
+| `BenchmarkScopedCurrentUser` | 3,880 | 3,888 | 63 | Named `admin` scope when one shared session holds both `user` and `admin` entries |
+| `BenchmarkScopeEnvelopeRead` | 3,652 | 3,376 | 61 | Session read plus strict parse of a two-scope `auth.v2` value |
+| `BenchmarkScopeEnvelopeParse` | 3,701 | 3,376 | 61 | Strict parse of a two-scope JSON value (duplicate keys, field checks, 16 KiB bound) |
+| `BenchmarkScopeEnvelopeEncode` | 1,707 | 1,297 | 10 | Encode a two-scope `auth.v2` value |
+
+The strict envelope parse dominates the per-request `CurrentUser` cost on this
+build. The older 410.7 ns/op figure was measured before scoped auth and is not
+comparable. No speedup is claimed. Each scoped auth read parses the envelope
+strictly, and every write goes through the same strict encoding.
+
+Reproduce:
+
+```bash
+GOTOOLCHAIN=local go test ./auth -run '^$' \
+  -bench 'Benchmark(ScopedCurrentUser|ScopeEnvelopeRead|ScopeEnvelopeParse|ScopeEnvelopeEncode|CurrentUser)$' \
+  -benchmem -benchtime=1s -count=5
+```
 
 ## Security regression tests
 
