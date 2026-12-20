@@ -138,6 +138,11 @@ OAuth state cannot authenticate the admin scope; last sign-out writes
 <li><code>conformance</code> runs the shared scoped case
 <code>scopes-sign-in-and-logout-isolation</code> through <code>NewRegistry</code>; <code>auth.scopes</code>
 passes in Go.</li>
+<li>Scoped throttling is per scope mount in both ports: the same email has
+separate account budgets in each scope, and each scope keeps its own IP
+budget map (matching Rust&#39;s per-service limiter). <code>PERFORMANCE.md</code> now records
+the two-scope <code>CurrentUser</code> and <code>auth.v2</code> envelope benchmarks measured at
+commit <code>f06bc1b</code>.</li>
 <li><strong>Breaking default change:</strong> <code>MinPasswordLength</code> now defaults to 15 (was 12)
 to match Rust; set it explicitly to keep 12.</li>
 <li><strong>Breaking store change:</strong> <code>Store</code> gains required

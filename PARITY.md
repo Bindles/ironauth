@@ -235,6 +235,15 @@ still applies.
 The throttle map is bounded and fails closed under a random-key flood. It is
 per-process; an edge rate limit is still required across processes.
 
+Both ports keep throttle state per `Auth` service, which means per scope mount.
+Each scope has its own account and IP counters: the same email in two scopes has
+separate account budgets, and a client's IP budget is separate per mount. A
+successful sign-in clears only that scope's account key and never the IP key.
+A deployment that needs one shared IP budget across several mounts must add a
+shared edge limiter in front of them. Go tests:
+`TestScopedThrottleAccountBudgetsAreSeparate` and
+`TestScopedThrottleIPBudgetIsPerMount` in `auth/scopes_test.go`.
+
 Both ports use the socket peer by default. The Go handler reads
 `X-Forwarded-For`/`X-Real-IP` only when `TrustProxyHeaders` is true; the Rust
 adapters only read them when `trust_proxy_headers` is true. Enable either only

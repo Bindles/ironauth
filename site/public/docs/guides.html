@@ -262,10 +262,25 @@ create index if not exists admin_auth_api_tokens_user
 commit;
 </code></pre>
 <p>Add the scope&#39;s unique indexes with the same prefix. On SQLite, enable
-<code>PRAGMA foreign_keys = ON</code> on every connection and use the same prefixed table
-and index names. Rollback drops only the scope&#39;s tables and indexes; the
-<code>user</code> tables are untouched. The session envelope (<code>auth.v2</code>) lives in the
-session store, not in these tables, so a new scope does not migrate sessions.</p>
+<code>PRAGMA foreign_keys = ON</code> on every connection, use
+<code>integer primary key autoincrement</code> for <code>id</code>, replace <code>bigserial</code>/<code>bigint</code> with
+<code>integer</code> and <code>timestamptz</code> with <code>text</code> (RFC 3339 UTC), keep the same prefixed
+table and index names, and include <code>totp_last_used_step integer not null default 0</code> on <code>admin_auth_users</code>. In Postgres, keep <code>bigserial</code>, <code>bigint</code> and
+<code>timestamptz</code> and add the same unique indexes. Run each scope&#39;s migration and
+rollback in one transaction.</p>
+<p>Rollback drops only the scope&#39;s tables and indexes, child tables first; the
+<code>user</code> tables are untouched:</p>
+<pre><code class="language-sql">drop table if exists admin_auth_api_tokens;
+drop table if exists admin_auth_tokens;
+drop table if exists admin_auth_users;
+</code></pre>
+<p>Dropping a table also drops its indexes; drop prefixed indexes explicitly first
+if your migration tool manages them separately. The session envelope (<code>auth.v2</code>)
+lives in the session store, not in these tables, so a new scope does not migrate
+sessions. A flat legacy session (<code>auth.user_id</code>, <code>auth.session_version</code>,
+<code>auth.signed_in_at</code>, <code>auth.csrf</code>) reads as the <code>user</code> scope and migrates to
+<code>auth.v2</code> on the next auth write with no forced logout. A single-scope app
+keeps <code>/auth</code>, <code>_iron_session</code> and the unprefixed tables, routes and cookies.</p>
 <h3 id="api-token-storage">API token storage</h3>
 <p>An API token is a bearer credential. Store the SHA-256 <code>digest</code>, never the raw
 value: the raw value is shown once, when it is issued. Keep <code>digest</code> unique and

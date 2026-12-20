@@ -104,6 +104,7 @@
               <li><a href="#machine-and-build">Machine and build</a></li>
               <li><a href="#results">Results</a></li>
               <li><a href="#reproduce-it">Reproduce it</a></li>
+              <li><a href="#scoped-session-envelope-2026-12-20">Scoped session envelope (2026-12-20)</a></li>
               <li><a href="#security-regression-tests">Security regression tests</a></li>
               <li><a href="#notes">Notes</a></li>
             </ol>
@@ -121,13 +122,15 @@ network and TLS add their own cost.</p>
 <ul>
 <li>CPU: 11th Gen Intel Core i5-11400 @ 2.60 GHz, 12 logical processors.</li>
 <li>OS: Windows, amd64.</li>
-<li>Go: 1.23.6.</li>
+<li>Go: 1.23.6 for the 2026-12-11 results; Go 1.27.5 for the 2026-12-20 scoped
+section below.</li>
 <li>Rust: 1.100.1 (release profile).</li>
 <li>Password hash: Argon2id, 19 MiB memory, 2 iterations, 1 lane (32-byte key in
 Go; the Rust and Go defaults use the same cost).</li>
 </ul>
 <h2 id="results">Results</h2>
-<p>Measured 2026-12-11.</p>
+<p>Measured 2026-12-11, before scoped auth. The scoped session section below
+re-measures <code>CurrentUser</code> with the <code>auth.v2</code> envelope on Go 1.27.5.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -178,6 +181,65 @@ GOTOOLCHAIN=local go test ./auth -run &#39;^$&#39; \
 <p>The benchmarks are ordinary test files:
 <code>auth/bench_evidence_test.go</code> and
 <code>crates/iron-auth-core/tests/bench_evidence.rs</code>.</p>
+<h2 id="scoped-session-envelope-2026-12-20">Scoped session envelope (2026-12-20)</h2>
+<p>Measured at commit <code>f06bc1bc983b5f5c8a9acdef1a1fbf2fdee81b05</code> on an 11th Gen
+Intel Core i5-11400 @ 2.60 GHz (6 cores, 12 logical processors), Windows 11
+Home, amd64, Go 1.27.5. Each time is the median of five <code>-benchtime=1s -count=5</code> runs with the in-memory store.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Benchmark</th>
+<th align="right">Median ns/op</th>
+<th align="right">B/op</th>
+<th align="right">allocs/op</th>
+<th>What it measures</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>BenchmarkCurrentUser</code></td>
+<td align="right">2,741</td>
+<td align="right">3,184</td>
+<td align="right">44</td>
+<td>One signed-in default <code>user</code> scope; reads and strictly parses <code>auth.v2</code></td>
+</tr>
+<tr>
+<td><code>BenchmarkScopedCurrentUser</code></td>
+<td align="right">3,880</td>
+<td align="right">3,888</td>
+<td align="right">63</td>
+<td>Named <code>admin</code> scope when one shared session holds both <code>user</code> and <code>admin</code> entries</td>
+</tr>
+<tr>
+<td><code>BenchmarkScopeEnvelopeRead</code></td>
+<td align="right">3,652</td>
+<td align="right">3,376</td>
+<td align="right">61</td>
+<td>Session read plus strict parse of a two-scope <code>auth.v2</code> value</td>
+</tr>
+<tr>
+<td><code>BenchmarkScopeEnvelopeParse</code></td>
+<td align="right">3,701</td>
+<td align="right">3,376</td>
+<td align="right">61</td>
+<td>Strict parse of a two-scope JSON value (duplicate keys, field checks, 16 KiB bound)</td>
+</tr>
+<tr>
+<td><code>BenchmarkScopeEnvelopeEncode</code></td>
+<td align="right">1,707</td>
+<td align="right">1,297</td>
+<td align="right">10</td>
+<td>Encode a two-scope <code>auth.v2</code> value</td>
+</tr>
+</tbody></table></div>
+<p>The strict envelope parse dominates the per-request <code>CurrentUser</code> cost on this
+build. The older 410.7 ns/op figure was measured before scoped auth and is not
+comparable. No speedup is claimed. Each scoped auth read parses the envelope
+strictly, and every write goes through the same strict encoding.</p>
+<p>Reproduce:</p>
+<pre><code class="language-bash">GOTOOLCHAIN=local go test ./auth -run &#39;^$&#39; \
+  -bench &#39;Benchmark(ScopedCurrentUser|ScopeEnvelopeRead|ScopeEnvelopeParse|ScopeEnvelopeEncode|CurrentUser)$&#39; \
+  -benchmem -benchtime=1s -count=5
+</code></pre>
 <h2 id="security-regression-tests">Security regression tests</h2>
 <p>Revocation, expiry, lockout and throttling are separate tests. They run in the
 normal suites and do not need a benchmark profile.</p>

@@ -378,9 +378,10 @@ routes and their CSRF checks, and Bearer-header parsing.</li>
 policy.</li>
 <li>Scoped envelopes, legacy migration, registry collisions, cross-scope
 isolation for sessions, CSRF, remember tokens, API tokens, TOTP challenges,
-OAuth state and mail links, the one-use TOTP replay guard including
-concurrent replay, re-enrollment and store compare-and-set rules, and the
-shared <code>auth.scopes</code> conformance vector.</li>
+OAuth state and mail links, per-scope throttle budgets and per-mount IP
+budgets, the one-use TOTP replay guard including concurrent replay,
+re-enrollment and store compare-and-set rules, and the shared <code>auth.scopes</code>
+conformance vector. <code>PERFORMANCE.md</code> records the scoped envelope benchmarks.</li>
 </ul>
 <p>The tests use a fake Google exchanger and <code>MemoryMailer</code>; nothing in the unit
 suite needs a network or a database. The package&#39;s <code>go test -race ./...</code> run is

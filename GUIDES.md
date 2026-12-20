@@ -142,10 +142,30 @@ commit;
 ```
 
 Add the scope's unique indexes with the same prefix. On SQLite, enable
-`PRAGMA foreign_keys = ON` on every connection and use the same prefixed table
-and index names. Rollback drops only the scope's tables and indexes; the
-`user` tables are untouched. The session envelope (`auth.v2`) lives in the
-session store, not in these tables, so a new scope does not migrate sessions.
+`PRAGMA foreign_keys = ON` on every connection, use
+`integer primary key autoincrement` for `id`, replace `bigserial`/`bigint` with
+`integer` and `timestamptz` with `text` (RFC 3339 UTC), keep the same prefixed
+table and index names, and include `totp_last_used_step integer not null
+default 0` on `admin_auth_users`. In Postgres, keep `bigserial`, `bigint` and
+`timestamptz` and add the same unique indexes. Run each scope's migration and
+rollback in one transaction.
+
+Rollback drops only the scope's tables and indexes, child tables first; the
+`user` tables are untouched:
+
+```sql
+drop table if exists admin_auth_api_tokens;
+drop table if exists admin_auth_tokens;
+drop table if exists admin_auth_users;
+```
+
+Dropping a table also drops its indexes; drop prefixed indexes explicitly first
+if your migration tool manages them separately. The session envelope (`auth.v2`)
+lives in the session store, not in these tables, so a new scope does not migrate
+sessions. A flat legacy session (`auth.user_id`, `auth.session_version`,
+`auth.signed_in_at`, `auth.csrf`) reads as the `user` scope and migrates to
+`auth.v2` on the next auth write with no forced logout. A single-scope app
+keeps `/auth`, `_iron_session` and the unprefixed tables, routes and cookies.
 
 ### API token storage
 

@@ -911,9 +911,11 @@ mailer, API token issue, list, revoke, use, expiry, lockout, confirmation and
 guard parsing, the token routes and their CSRF checks, a failed password store
 that must not leave a live token, scoped envelopes and registries, cross-scope
 isolation for sessions, CSRF, remember tokens, API tokens, TOTP challenges,
-OAuth state and mail links, the one-use TOTP replay guard including concurrent
-replay and re-enrollment, and the shared scoped conformance vector. They use
-<code>httptest</code> and a cookie jar, not mocks of the HTTP layer.</p>
+OAuth state and mail links, per-scope throttle budgets and per-mount IP budgets,
+the one-use TOTP replay guard including concurrent replay and re-enrollment,
+and the shared scoped conformance vector. They use <code>httptest</code> and a cookie jar,
+not mocks of the HTTP layer. <code>PERFORMANCE.md</code> records the scoped envelope
+benchmarks and their commit.</p>
 <h2 id="documentation">Documentation</h2>
 <ul>
 <li><a href="/docs/tutorial"><code>TUTORIAL.md</code></a> — add auth to a Go application in 15 minutes.</li>

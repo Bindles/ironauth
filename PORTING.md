@@ -158,9 +158,10 @@ OAuth and the migrations. The Go suite is organised around the same risks:
   policy.
 - Scoped envelopes, legacy migration, registry collisions, cross-scope
   isolation for sessions, CSRF, remember tokens, API tokens, TOTP challenges,
-  OAuth state and mail links, the one-use TOTP replay guard including
-  concurrent replay, re-enrollment and store compare-and-set rules, and the
-  shared `auth.scopes` conformance vector.
+  OAuth state and mail links, per-scope throttle budgets and per-mount IP
+  budgets, the one-use TOTP replay guard including concurrent replay,
+  re-enrollment and store compare-and-set rules, and the shared `auth.scopes`
+  conformance vector. `PERFORMANCE.md` records the scoped envelope benchmarks.
 
 The tests use a fake Google exchanger and `MemoryMailer`; nothing in the unit
 suite needs a network or a database. The package's `go test -race ./...` run is
