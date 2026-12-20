@@ -140,7 +140,7 @@ type scopedFixture struct {
 	adminMailer *MemoryMailer
 }
 
-func newScopedFixture(t *testing.T, shared bool) scopedFixture {
+func newScopedFixture(t testing.TB, shared bool) scopedFixture {
 	t.Helper()
 	store := NewSessionStore("_shared", time.Hour)
 	userStore := NewMemoryStore()
@@ -170,7 +170,7 @@ func newScopedFixture(t *testing.T, shared bool) scopedFixture {
 	return scopedFixture{shared: store, user: user, admin: admin, userMailer: userMailer, adminMailer: adminMailer}
 }
 
-func loadSession(t *testing.T, store *SessionStore, cookie *http.Cookie) *Session {
+func loadSession(t testing.TB, store *SessionStore, cookie *http.Cookie) *Session {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	if cookie != nil {
@@ -179,7 +179,7 @@ func loadSession(t *testing.T, store *SessionStore, cookie *http.Cookie) *Sessio
 	return store.Load(req)
 }
 
-func commitSession(t *testing.T, store *SessionStore, sess *Session) *http.Cookie {
+func commitSession(t testing.TB, store *SessionStore, sess *Session) *http.Cookie {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	store.Commit(sess, rec)
@@ -192,7 +192,7 @@ func commitSession(t *testing.T, store *SessionStore, sess *Session) *http.Cooki
 	return nil
 }
 
-func signIn(t *testing.T, a *Auth, store *SessionStore, email, password string, cookie *http.Cookie) (*Session, *http.Cookie) {
+func signIn(t testing.TB, a *Auth, store *SessionStore, email, password string, cookie *http.Cookie) (*Session, *http.Cookie) {
 	t.Helper()
 	sess := loadSession(t, store, cookie)
 	if _, err := a.SignIn(context.Background(), email, password, false, "", sess); err != nil {
@@ -1160,6 +1160,99 @@ func TestScopedHTTPPrefixesAndCSRF(t *testing.T) {
 	if !strings.Contains(adminAfter, "root@example.com") {
 		t.Fatalf("admin signed out with user: %s", adminAfter)
 	}
+}
+
+func newScopedThrottleFixture(t *testing.T, attempts int) scopedFixture {
+	t.Helper()
+	shared := NewSessionStore("_shared", time.Hour)
+	userMailer := NewMemoryMailer()
+	adminMailer := NewMemoryMailer()
+	userCfg := DefaultConfigForScope("user")
+	userCfg.BaseURL = "http://example.test"
+	userCfg.Store = NewMemoryStore()
+	userCfg.Mailer = userMailer
+	userCfg.Sessions = shared
+	userCfg.ThrottleAttempts = attempts
+	userCfg.ThrottleWindow = time.Minute
+	adminCfg := DefaultConfigForScope("admin")
+	adminCfg.BaseURL = "http://example.test"
+	adminCfg.Store = NewMemoryStore()
+	adminCfg.Mailer = adminMailer
+	adminCfg.Sessions = shared
+	adminCfg.ThrottleAttempts = attempts
+	adminCfg.ThrottleWindow = time.Minute
+	user, err := New(userCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := New(adminCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return scopedFixture{shared: shared, user: user, admin: admin, userMailer: userMailer, adminMailer: adminMailer}
+}
+
+// TestScopedThrottleAccountBudgetsAreSeparate proves that the same email in
+// two scopes has separate account counters and that one scope's success does
+// not clear the other scope's cool-down.
+func TestScopedThrottleAccountBudgetsAreSeparate(t *testing.T) {
+	f := newScopedThrottleFixture(t, 2)
+	ctx := context.Background()
+	const email = "ada@example.com"
+	const userIP = "203.0.113.20"
+	const adminIP = "203.0.113.21"
+	for _, a := range []*Auth{f.user, f.admin} {
+		if _, err := a.Register(ctx, email, benchPassword, benchPassword); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Two wrong user attempts exhaust only the user scope's account budget.
+	for i := 0; i < 2; i++ {
+		_, err := f.user.SignIn(ctx, email, "wrong-password", false, userIP, serviceSession(f.user))
+		requireAuthStatus(t, err, http.StatusUnauthorized)
+	}
+	_, err := f.user.SignIn(ctx, email, "wrong-password", false, userIP, serviceSession(f.user))
+	requireAuthStatus(t, err, http.StatusTooManyRequests)
+
+	// The admin account with the same email still has its own budget.
+	if _, err := f.admin.SignIn(ctx, email, benchPassword, false, adminIP, serviceSession(f.admin)); err != nil {
+		t.Fatalf("admin sign-in blocked by the user scope throttle: %v", err)
+	}
+	_, err = f.admin.SignIn(ctx, email, "wrong-password", false, adminIP, serviceSession(f.admin))
+	requireAuthStatus(t, err, http.StatusUnauthorized)
+	if _, err := f.admin.SignIn(ctx, email, benchPassword, false, adminIP, serviceSession(f.admin)); err != nil {
+		t.Fatalf("admin account budget did not reset after its own success: %v", err)
+	}
+
+	// The admin success must not clear the user scope's throttle.
+	_, err = f.user.SignIn(ctx, email, benchPassword, false, userIP, serviceSession(f.user))
+	requireAuthStatus(t, err, http.StatusTooManyRequests)
+}
+
+// TestScopedThrottleIPBudgetIsPerMount records the agreed IP-budget
+// behavior shared with Rust: each Auth service (each scope mount) owns one
+// throttle map, so a client's IP budget is separate per mount. A deployment
+// that needs one shared IP budget across mounts adds an edge limiter.
+func TestScopedThrottleIPBudgetIsPerMount(t *testing.T) {
+	f := newScopedThrottleFixture(t, 2)
+	ctx := context.Background()
+	const ip = "198.51.100.50"
+
+	// The user mount allows 4 x 2 = 8 attempts from one IP across addresses.
+	for i := 0; i < 8; i++ {
+		_, err := f.user.SignIn(ctx, fmt.Sprintf("user-spray-%d@example.com", i), "wrong-password", false, ip, serviceSession(f.user))
+		requireAuthStatus(t, err, http.StatusUnauthorized)
+	}
+	_, err := f.user.SignIn(ctx, "user-spray-8@example.com", "wrong-password", false, ip, serviceSession(f.user))
+	requireAuthStatus(t, err, http.StatusTooManyRequests)
+
+	// The admin mount has its own map, so the same IP still gets its first
+	// attempt there; the user mount stays blocked.
+	_, err = f.admin.SignIn(ctx, "admin-spray@example.com", "wrong-password", false, ip, serviceSession(f.admin))
+	requireAuthStatus(t, err, http.StatusUnauthorized)
+	_, err = f.user.SignIn(ctx, "user-spray-9@example.com", "wrong-password", false, ip, serviceSession(f.user))
+	requireAuthStatus(t, err, http.StatusTooManyRequests)
 }
 
 func TestDefaultConfigMatchesRustParity(t *testing.T) {
